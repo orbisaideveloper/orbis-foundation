@@ -1,3 +1,4 @@
+const reports = require("./ai/maya/MayaReports.cjs");
 const express = require("express");
 const { runWithTrace, currentTrace, logEvent, safeCode } = require("./ai/maya/MayaDiagnostics.cjs");
 const { validateMayaRequest, MAYA_CONTRACT_VERSION } = require("./ai/maya/MayaContract.cjs");
@@ -23,6 +24,7 @@ function createMayaRouter({
   authMiddleware,
   providerManager,
   authorizeCapability,
+  reportStore,
   allowedOrigins = (process.env.MAYA_ALLOWED_ORIGINS || "").split(",").map((item) => item.trim()).filter(Boolean),
   clock = () => Date.now(),
   timeoutMs = 60_000,
@@ -60,10 +62,10 @@ function createMayaRouter({
     res.set("Access-Control-Allow-Origin", origin);
     if (req.method === "OPTIONS") {
       res.set("Access-Control-Allow-Methods", "POST");
-      res.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      res.set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Maya-Receipt");
       return res.status(204).end();
     }
-    if (req.method !== "POST" || req.path !== "/request") {
+    if (req.method !== "POST" || !["/request", "/report", "/report/status"].includes(req.path)) {
       return sendFailure(res, 404, "MAYA_ROUTE_NOT_FOUND");
     }
     if (typeof authorizeCapability !== "function" || typeof authMiddleware !== "function") {
@@ -72,13 +74,26 @@ function createMayaRouter({
     return next();
   });
 
-  router.post("/request", express.json({ limit: "2mb", strict: true }), (req, res, next) => {
+  const parseGeneration = express.json({ limit: "2mb", strict: true });
+  const parseSafety = express.json({ limit: "8kb", strict: true });
+  router.post(["/request", "/report", "/report/status"], (req, res, next) =>
+    (req.path === "/request" ? parseGeneration : parseSafety)(req,res,next), (req, res, next) => {
     if (!req.is("application/json")) return sendFailure(res, 415, "MAYA_JSON_REQUIRED");
     return authMiddleware(req, res, next);
   }, async (req, res) => {
     const userId = req.publicUser?.id;
     if (typeof userId !== "string" || !userId) return sendFailure(res, 401, "MAYA_AUTH_REQUIRED");
-    const validation = validateMayaRequest(req.body);
+    const reporting = req.path !== "/request";
+    const opt = req.get("X-Maya-Receipt");
+    if (opt !== undefined && (reporting || opt !== "v1"))
+      return sendFailure(res, 400, "MAYA_RECEIPT_INVALID");
+    const protectedMode = reporting || opt === "v1";
+    if (protectedMode && !reportStore) return sendFailure(res, 503, "MAYA_REPORT_UNAVAILABLE");
+    const sessionId = protectedMode && reports.liveSession(req, userId);
+    if (protectedMode && !sessionId) return sendFailure(res, 401, "MAYA_AUTH_REQUIRED");
+    const report = reporting && reports.parseReport(req.body, req.path === "/report/status");
+    if (reporting && !report) return sendFailure(res, 400, "MAYA_REPORT_INVALID");
+    const validation = reporting ? {valid:true,data:report} : validateMayaRequest(req.body);
     if (!validation.valid) {
       const status = validation.code === "MAYA_REQUEST_TOO_LARGE" ? 413 : validation.code === "MAYA_ASTRO_NOT_READY" ? 503 : 400;
       return sendFailure(res, status, validation.code);
@@ -107,7 +122,7 @@ function createMayaRouter({
       currentTrace().phase = "policy";
       logEvent("policy.start", { capability: validation.data.capability });
       const authorized = await deadline(
-        () => authorizeCapability({ userId, projectId: "orbis-maya", capability: validation.data.capability }),
+        () => authorizeCapability({ userId, projectId: "orbis-maya", capability: validation.data.capability, ...(sessionId ? { sessionId } : {}) }),
         policyTimeoutMs,
       );
       if (authorized !== true) {
@@ -115,17 +130,25 @@ function createMayaRouter({
         return sendFailure(res, 403, "MAYA_CAPABILITY_DENIED");
       }
       logEvent("policy.allowed");
+      if (reporting) {
+        const receipt = await reportStore(userId, report.capability, report);
+        if (!receipt) return sendFailure(res, 404, "MAYA_REPORT_NOT_FOUND");
+        return res.json({version:reports.version, success:true, report:receipt});
+      }
       currentTrace().phase = "provider";
       const pending = Promise.resolve().then(() => generateMayaResult(providerManager, validation.data));
       providerStarted = true;
       // Keep the slot until underlying provider work settles, even after an HTTP timeout.
       void pending.then(() => busyUsers.delete(userId), () => busyUsers.delete(userId));
       const result = await deadline(() => pending, timeoutMs);
+      const responseId = protectedMode ? await reportStore(userId, validation.data.capability) : undefined;
       return res.json({
+        ...(responseId ? { responseId } : {}),
         version: MAYA_CONTRACT_VERSION, success: true,
         capability: validation.data.capability, language: validation.data.language, result,
       });
     } catch (error) {
+      if (reporting && error?.code === "P0429") return sendFailure(res, 429, "MAYA_RATE_LIMITED");
       logEvent("request.failed", { phase: currentTrace().phase, code: safeCode(error) });
       const timedOut = error?.message === "MAYA_TIMEOUT" || error?.code === "PROVIDER_TIMEOUT" || error?.code === "MAYA_POLICY_TIMEOUT";
       return sendFailure(res, timedOut ? 504 : 503, timedOut ? "MAYA_TIMEOUT" : "MAYA_SERVICE_UNAVAILABLE");
