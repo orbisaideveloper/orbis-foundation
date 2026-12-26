@@ -295,6 +295,7 @@ app.use("/api/maya", createMayaRouter({
   authMiddleware: requireAuthenticatedUser,
   providerManager,
   authorizeCapability: createMayaAuthorization(),
+  reportStore: require("./ai/maya/MayaReports.cjs").createReportStore(),
 }));
 app.use(cors(getCorsOptions));
 app.use((error, req, res, next) => {

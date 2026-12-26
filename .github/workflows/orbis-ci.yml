@@ -34,6 +34,12 @@ jobs:
         env:
           HUSKY: 0
 
+      - name: Secret Guard
+        run: npm run check:secrets
+
+      - name: Dependency Security Audit
+        run: npm run audit:dependencies
+
       - name: Generate Prisma Client
         run: npx prisma generate
 
@@ -51,6 +57,8 @@ jobs:
 
       - name: SonarCloud Scan
         uses: SonarSource/sonarqube-scan-action@v5.0.0
+        with:
+          args: -Dsonar.qualitygate.wait=true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

@@ -11,7 +11,7 @@ function createMayaAuthorization({ env = process.env, fetchImpl = globalThis.fet
     if (target.protocol !== "https:" || target.username || target.password || target.search || target.hash ||
         new URL(issuer).protocol !== "https:" || !env.MAYA_MEMBERSHIP_SERVICE_KEY || !env.MAYA_MEMBERSHIP_SOURCE_PROJECT_ID) return undefined;
   } catch { return undefined; }
-  return async function authorize({ userId, projectId, capability }) {
+  return async function authorize({ userId, projectId, capability, sessionId }) {
     if (!UUID.test(userId) || projectId !== "orbis-maya" || !CAPABILITIES.has(capability)) return false;
     const controller = new AbortController();
     const startedAt = Date.now();
@@ -19,7 +19,7 @@ function createMayaAuthorization({ env = process.env, fetchImpl = globalThis.fet
     try {
       const response = await fetchImpl(target.href, {
         method: "POST", redirect: "error", signal: controller.signal,
-        headers: { "content-type": "application/json", "x-orbis-service-key": env.MAYA_MEMBERSHIP_SERVICE_KEY },
+        headers: { "content-type": "application/json", "x-orbis-service-key": env.MAYA_MEMBERSHIP_SERVICE_KEY, ...(sessionId ? {"x-orbis-maya-session":sessionId} : {}) },
         body: JSON.stringify({ version: "maya.access.v1", sourceProjectId: env.MAYA_MEMBERSHIP_SOURCE_PROJECT_ID, authIssuer: issuer, userId, projectId, capability }),
       });
       logEvent("policy.http", { status: response.status, durationMs: Date.now() - startedAt });
@@ -27,7 +27,7 @@ function createMayaAuthorization({ env = process.env, fetchImpl = globalThis.fet
       const body = await response.json();
       if (body?.version !== "maya.access.v1" || body.authIssuer !== issuer ||
           body.userId !== userId || body.projectId !== projectId || body.capability !== capability ||
-          typeof body.allowed !== "boolean" || (body.allowed && !IDENTITY.test(body.orbisIdentityId))) {
+          (sessionId && body.allowed && body.sessionId !== sessionId) || typeof body.allowed !== "boolean" || (body.allowed && !IDENTITY.test(body.orbisIdentityId))) {
         logEvent("policy.failed", { reason: "POLICY_RESPONSE_INVALID" });
         throw policyError("MAYA_POLICY_UNAVAILABLE");
       }
