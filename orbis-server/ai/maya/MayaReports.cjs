@@ -21,16 +21,19 @@ function liveSession(req, userId) {
   } catch { return null; }
 }
 
+function hasExactKeys(body, keys) {
+  return Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key));
+}
+
 function parseReport(body, status) {
-  if (!body || body.version !== version || typeof body.responseId !== "string" ||
+  if (body?.version !== version || typeof body.responseId !== "string" ||
       !uuid.test(body.responseId) || !capabilities.has(body.capability)) return null;
-  const keys = Object.keys(body).sort().join(",");
-  const plain = "capability,reason,responseId,version";
-  const consent = "capability,consent,excerpt,reason,responseId,version";
-  if (status) return keys === "capability,responseId,version" ? body : null;
+  const base = ["capability", "responseId", "version"];
+  if (status) return hasExactKeys(body, base) ? body : null;
   if (!reasons.has(body.reason)) return null;
-  if (keys === plain) return body;
-  if (keys !== consent || body.consent !== true || typeof body.excerpt !== "string" ||
+  const plain = [...base, "reason"];
+  if (hasExactKeys(body, plain)) return body;
+  if (!hasExactKeys(body, [...plain, "consent", "excerpt"]) || body.consent !== true || typeof body.excerpt !== "string" ||
       !body.excerpt.trim() || body.excerpt.length > 500 ||
       /[\p{Cc}\p{Cf}]/u.test(body.excerpt)) return null;
   return { ...body, excerpt:body.excerpt.trim() };

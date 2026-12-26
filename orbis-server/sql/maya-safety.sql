@@ -4,9 +4,13 @@ begin;
 create schema maya_safety;
 revoke all on schema maya_safety from public;
 grant usage on schema maya_safety to maya_report_api, maya_report_moderator;
+create function maya_safety.valid_subject(p_subject text) returns boolean
+language sql immutable strict security invoker set search_path=pg_catalog as $$
+ select p_subject ~ '^[a-f0-9]{64}$'
+$$;
 create table maya_safety.responses(
  id uuid primary key default gen_random_uuid(),
- subject text not null check(subject ~ '^[a-f0-9]{64}$'),
+ subject text not null check(maya_safety.valid_subject(subject)),
  project text not null default 'orbis-maya' check(project='orbis-maya'),
  capability text not null check(capability in ('general.chat','dream.analysis','astro.interpretation')),
  created_at timestamptz not null default clock_timestamp(),
@@ -20,7 +24,7 @@ create table maya_safety.responses(
 );
 create index maya_response_expiry on maya_safety.responses(expires_at);
 create index maya_response_owner on maya_safety.responses(subject,reported_at);
-create table maya_safety.closed(subject text primary key check(subject ~ '^[a-f0-9]{64}$'),
+create table maya_safety.closed(subject text primary key check(maya_safety.valid_subject(subject)),
  proof uuid not null unique default gen_random_uuid(), closed_at timestamptz not null default clock_timestamp());
 revoke all on all tables in schema maya_safety from public,maya_report_api,maya_report_moderator;
 alter table maya_safety.responses enable row level security;
@@ -30,7 +34,7 @@ create function maya_safety.intake(p_subject text,p_cap text,p_id uuid,p_reason 
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
 declare item maya_safety.responses;
 begin
- if p_subject is null or p_subject !~ '^[a-f0-9]{64}$' or p_cap is null or
+ if p_subject is null or not maya_safety.valid_subject(p_subject) or p_cap is null or
     p_cap not in ('general.chat','dream.analysis','astro.interpretation') or
     (p_id is null and p_reason is not null) or (p_reason is null and p_excerpt is not null)
  then raise exception 'INVALID'; end if;

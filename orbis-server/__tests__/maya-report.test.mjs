@@ -77,6 +77,14 @@ it("rejects invalid fields and session claims without contacting policy",async()
   expect(liveSession({get:()=>access},userId)).toBeNull();
  expect(authorizeCapability).not.toHaveBeenCalled();
 });
+it("validates exact own fields independent of order and rejects crafted keys",()=>{
+ expect(parseReport({responseId,version:status.version,capability,reason:"unsafe"},false)).toEqual(report);
+ expect(parseReport({...status,["reason,extra"]:"unsafe"},false)).toBeNull();
+ expect(parseReport({...report,extra:true},false)).toBeNull();
+ expect(parseReport({...status},true)).toEqual(status);
+ expect(parseReport(Object.assign(Object.create({reason:"unsafe"}),status,{extra:true}),false)).toBeNull();
+ expect(parseReport({...report,consent:true,excerpt:"safe",extra:true},false)).toBeNull();
+});
 it("limits intake before durable storage",async()=>{
  const {send,reportStore}=setup({maxRequests:1});
  expect((await send().send(report)).status).toBe(200);

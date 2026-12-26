@@ -10,5 +10,6 @@ drop function maya_safety.mark_reviewed(uuid);
 drop function maya_safety.intake(text,text,uuid,text,text);
 drop view maya_safety.queue;
 drop table maya_safety.responses,maya_safety.closed;
+drop function maya_safety.valid_subject(text);
 drop schema maya_safety;
 commit;
