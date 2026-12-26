@@ -222,6 +222,15 @@ async function ensureAccountingModel(client, actorAdminId) {
   return model;
 }
 
+async function currentDraft(client, actorAdminId) {
+  const existing = await ensureAccountingModel(client, actorAdminId);
+  const version = existing.versions.find(
+    (candidate) => candidate.lifecycle === "DRAFT",
+  );
+  if (!version) throw registryError("DRAFT_VERSION_NOT_FOUND");
+  return { existing, currentVersion: version };
+}
+
 function createManagedProductModelRegistry({ prisma, now = () => new Date() }) {
   if (!prisma) throw new Error("A Prisma client is required.");
 
@@ -230,15 +239,6 @@ function createManagedProductModelRegistry({ prisma, now = () => new Date() }) {
       ensureAccountingModel(client, actorAdminId),
     );
     return modelSummary(model);
-  }
-
-  async function currentDraft(client, actorAdminId) {
-    const existing = await ensureAccountingModel(client, actorAdminId);
-    const version = existing.versions.find(
-      (candidate) => candidate.lifecycle === "DRAFT",
-    );
-    if (!version) throw registryError("DRAFT_VERSION_NOT_FOUND");
-    return { existing, currentVersion: version };
   }
 
   async function publishAccountingModel(actorAdminId) {

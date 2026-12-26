@@ -65,6 +65,12 @@ elif [[ ! -f "$FAIL_STATE" ]]; then
   exit 22
 fi
 
+echo "===== OQE — changed-source preflight ====="
+npm run quality:oqe:selftest
+npm run quality:oqe -- --base "${OQE_BASE_SHA:-HEAD^}"
+echo "RESULT: PASS (scoped OQE; remaining full gates still required)"
+echo
+
 echo "===== runner-selftest — state/report/resume integrity ====="
 bash scripts/orbis-quality-selftest.sh
 echo "RESULT: PASS"

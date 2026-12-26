@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -50,6 +51,30 @@ it("exports approved examples privately and refuses missing or existing output p
     expect(log).toHaveBeenCalledWith("Approved Bengali examples exported; training has not run.");
     expect(() => execute("approved.jsonl")).toThrow("existing files are preserved");
     expect(fs.readFileSync(target, "utf8")).toBe(content);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("runs the CLI only as the entry module and preserves its private-file contract", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "orbis-bengali-cli-"));
+  const script = require.resolve(EXPORT_SCRIPT);
+  const output = path.join(directory, "cli.jsonl");
+  try {
+    const importOnly = spawnSync(process.execPath, ["-e", "require(process.argv[1])", script, "cli.jsonl"], { cwd: directory, encoding: "utf8" });
+    expect(importOnly.status).toBe(0);
+    expect(importOnly.stdout).toBe("");
+    expect(fs.existsSync(output)).toBe(false);
+    const direct = spawnSync(process.execPath, [script, "cli.jsonl"], { cwd: directory, encoding: "utf8" });
+    expect(direct.status).toBe(0);
+    expect(direct.stdout).toContain("Approved Bengali examples exported");
+    const content = fs.readFileSync(output, "utf8");
+    expect(content.trim().split("\n").map(line => JSON.parse(line))).toEqual(bank.trainingRows());
+    expect(fs.statSync(output).mode & 0o777).toBe(0o600);
+    const duplicate = spawnSync(process.execPath, [script, "cli.jsonl"], { cwd: directory, encoding: "utf8" });
+    expect(duplicate.status).not.toBe(0);
+    expect(duplicate.stderr).toContain("existing files are preserved");
+    expect(fs.readFileSync(output, "utf8")).toBe(content);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

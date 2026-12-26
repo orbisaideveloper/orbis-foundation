@@ -16,6 +16,6 @@ describe("secure accounting operation identifier", () => {
     expect(getRandomValues.mock.calls[0][0]).toHaveLength(16);
   });
   it("fails closed when secure generation is unavailable", () => {
-    expect(() => accountingOperationId({} as Crypto)).toThrow("ACCOUNTING_SECURE_RANDOM_UNAVAILABLE");
+    expect(() => accountingOperationId({} as Crypto)).toThrow(new TypeError("ACCOUNTING_SECURE_RANDOM_UNAVAILABLE"));
   });
 });

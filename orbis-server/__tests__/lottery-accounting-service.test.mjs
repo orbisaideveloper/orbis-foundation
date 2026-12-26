@@ -266,6 +266,11 @@ function createPrismaMock() {
         state.expensePayments.filter((row) => within(row, where)),
     },
     foundationAccountingCustomerBill: {
+      create: async ({ data }) => {
+        const row = created("customer-bill", data);
+        state.customerBills.push(row);
+        return row;
+      },
       findMany: async ({ where = {} }) =>
         state.customerBills.filter((row) => within(row, where)),
     },
@@ -309,6 +314,33 @@ const sale = {
 };
 
 describe("Lottery Accounting Service", () => {
+  it.each([0n, 300n])("posts one balanced customer bill and only the actual receipt (%s paise)", async (receivedPaise) => {
+    const prisma = createPrismaMock();
+    prisma.state.parties.push({ id: "customer-1", organizationId: "org-1", status: "ACTIVE", partyType: "CUSTOMER" });
+    const service = createLotteryAccountingService({ prisma });
+    const occurredAt = new Date(SEPTEMBER_FIRST_UTC);
+    const result = await service.recordCustomerBill({ organizationId: "org-1", partyId: "customer-1", quantity: "2",
+      unitRatePaise: "500", receivedPaise: receivedPaise.toString(), occurredAt: SEPTEMBER_FIRST_UTC }, "admin-1");
+    expect(result.bill).toMatchObject({ amountPaise: "1000", quantity: "2", partyId: "customer-1" });
+    expect(prisma.state.customerBills).toHaveLength(1);
+    expect(prisma.state.stocks).toMatchObject([{ movementType: "DISPATCH", quantity: 2n, partyId: "customer-1", reference: result.bill.reference }]);
+    const expectedLines = (sourceId, sourceType, amountPaise, accounts) => accounts.map((accountCode, index) => ({
+      organizationId: "org-1", transactionId: sourceId, sourceType, sourceId, lineNumber: index + 1,
+      accountCode, side: index === 0 ? "DEBIT" : "CREDIT", amountPaise, occurredAt, createdByAdminId: "admin-1",
+    }));
+    const expected = expectedLines(result.bill.id, "ACCOUNTING_CUSTOMER_BILL", 1000n, ["PARTY_RECEIVABLE", "LOTTERY_SALES"]);
+    if (receivedPaise === 0n) {
+      expect(result.payment).toBeNull();
+      expect(prisma.state.payments).toHaveLength(0);
+    } else {
+      expect(result.payment).toMatchObject({ totalAmountPaise: "300", direction: "RECEIPT", methodSplit: { cashPaise: "300" } });
+      expect(prisma.state.payments).toHaveLength(1);
+      expected.push(...expectedLines(result.payment.id, "LOTTERY_PAYMENT", receivedPaise, ["PAYMENT_CASH", "PARTY_RECEIVABLE"]));
+    }
+    expect(prisma.state.ledger).toMatchObject(expected);
+    expect(prisma.state.audits.at(-1)).toMatchObject({ eventType: "CUSTOMER_BILL_RECORDED", entityId: result.bill.id, metadata: { paymentId: result.payment?.id ?? null } });
+  });
+
   it("deducts corrected expenses and uses corrected receipts for new cash payments", async () => {
     const prisma = createPrismaMock();
     const date = new Date("2026-09-01T12:00:00.000Z");

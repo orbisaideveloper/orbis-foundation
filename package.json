@@ -45,7 +45,9 @@
     "quality:all": "bash scripts/orbis-quality-all.sh",
     "quality:resume": "bash scripts/orbis-quality-all.sh --resume",
     "quality:status": "bash scripts/orbis-quality-status.sh",
-    "quality:selftest": "bash scripts/orbis-quality-selftest.sh"
+    "quality:selftest": "bash scripts/orbis-quality-selftest.sh",
+    "quality:oqe": "node scripts/oqe/check.mjs",
+    "quality:oqe:selftest": "node --test scripts/oqe/preflight.test.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.9.1",

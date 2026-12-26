@@ -1,0 +1,32 @@
+import { execFileSync } from 'node:child_process';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, resolve, relative, sep } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { analyzeJavaScript, rules } from './javascript.mjs';
+import { classify, digest, receipt } from './core.mjs';
+const git=(args,cwd=process.cwd())=>execFileSync('git',args,{cwd,encoding:'utf8',maxBuffer:32*1024*1024});
+const start=performance.now();
+const root=realpathSync(git(['rev-parse','--show-toplevel']).trim());
+const args=process.argv.slice(2);
+if(args.length>2 || (args.length && (args[0]!=='--base'||!args[1])))throw Error('Usage: node scripts/oqe/check.mjs [--base SHA_OR_REF]');
+const ref=args[1]??'HEAD';
+if(!/^[A-Za-z0-9_./^~@{}-]+$/u.test(ref)||ref.startsWith('-'))throw Error('OQE_INVALID_BASE');
+const base=git(['rev-parse','--verify',`${ref}^{commit}`],root).trim();
+const head=git(['rev-parse','HEAD'],root).trim();
+const changed=git(['diff','--name-only','--diff-filter=ACMRT','--no-renames','-z',base,'--','src','orbis-server'],root).split('\0').filter(Boolean);
+const untracked=git(['ls-files','--others','--exclude-standard','-z','--','src','orbis-server'],root).split('\0').filter(Boolean);
+const all=[...new Set([...changed,...untracked])].sort();
+const applicable=path=>path.endsWith('.cjs')&&!/\.(test|spec)\.cjs$/u.test(path)&&!path.startsWith('src/admin/__tests__/backend/');
+const files=all.filter(applicable), excluded=all.filter(path=>!applicable(path));
+const fingerprints=[],findings=[];
+for(const path of files){
+  const filename=resolve(root,path);const rel=relative(root,filename);
+  const actual=relative(root,realpathSync(filename));
+  if(rel==='..'||rel.startsWith(`..${sep}`)||actual==='..'||actual.startsWith(`..${sep}`)||actual!==rel||!lstatSync(filename).isFile())throw Error(`OQE_UNSAFE_SOURCE ${basename(path)}`);
+  const text=readFileSync(filename,'utf8');fingerprints.push([path,digest(text)]);
+  const existed=git(['ls-tree','--name-only',base,'--',path],root).trim()===path;
+  const before=existed?analyzeJavaScript(path,git(['show',`${base}:${path}`],root)):[];
+  const hunks=existed?git(['diff','--no-ext-diff','--unified=0',base,'--',path],root).split('\n').map(line=>/^@@ .* \+(\d+)(?:,(\d+))? @@/u.exec(line)).filter(Boolean).map(m=>({start:Number(m[1]),end:Number(m[1])+Number(m[2]??1)-1})).filter(x=>x.end>=x.start):[{start:1,end:text.split('\n').length}];
+  findings.push(...classify(before,analyzeJavaScript(path,text),hunks));
+}
+const out=receipt({base,head,fingerprint:digest(JSON.stringify(fingerprints)),files,findings,supportedRules:rules,excluded,scope:'CHANGED_JAVASCRIPT_CJS_ONLY',limitations:['Not full Sonar analysis; same-file normalized-token clones and direct factory-local functions only.','External tools, security, tests, runtime, cross-file duplication and hosted Sonar remain independent gates.'],durationMs:Math.round(performance.now()-start)});console.log(JSON.stringify(out,null,2));if(out.status==='FAIL')process.exitCode=1;
