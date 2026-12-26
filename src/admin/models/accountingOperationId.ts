@@ -2,7 +2,7 @@
 export function accountingOperationId(cryptoApi: Crypto | undefined = globalThis.crypto): string {
   if (typeof cryptoApi?.randomUUID === "function") return cryptoApi.randomUUID();
   if (typeof cryptoApi?.getRandomValues !== "function") {
-    throw new Error("ACCOUNTING_SECURE_RANDOM_UNAVAILABLE");
+    throw new TypeError("ACCOUNTING_SECURE_RANDOM_UNAVAILABLE");
   }
   const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;

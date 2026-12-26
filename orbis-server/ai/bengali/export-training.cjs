@@ -19,5 +19,5 @@ function exportTraining(filename, directory = process.cwd()) {
   console.log("Approved Bengali examples exported; training has not run.");
 }
 
-if (require.main === module) exportTraining(process.argv[2]);
+if (require.main?.filename === __filename) exportTraining(process.argv[2]);
 module.exports = { exportTraining };

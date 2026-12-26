@@ -174,6 +174,16 @@ function sendIdentityError(res, error) {
   });
 }
 
+async function identityAction(res, action, successStatus = 200) {
+  try {
+    const result = await action();
+    res.setHeader(CACHE_CONTROL, NO_STORE);
+    return res.status(successStatus).json(result);
+  } catch (error) {
+    return sendIdentityError(res, error);
+  }
+}
+
 function createPublicLotteryAccountingRouter({
   prisma,
   authMiddleware,
@@ -676,16 +686,6 @@ function createPublicLotteryAccountingRouter({
       return sendPublicAccountError(res, error);
     }
   });
-
-  async function identityAction(res, action, successStatus = 200) {
-    try {
-      const result = await action();
-      res.setHeader(CACHE_CONTROL, NO_STORE);
-      return res.status(successStatus).json(result);
-    } catch (error) {
-      return sendIdentityError(res, error);
-    }
-  }
 
   router.get("/identity", (req, res) =>
     identityAction(res, async () => ({

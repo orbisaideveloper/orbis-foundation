@@ -622,6 +622,191 @@ function sellerSyncAuditMetadata(sync, sale, calculated) {
   return metadata;
 }
 
+async function ensureSellerParty(client, organizationId, partyId) {
+  const party = await ensureParty(client, organizationId, partyId);
+  if (party.partyType !== "SELLER") {
+    throw accountingError("INVALID_SALE_PARTY", "partyId");
+  }
+  return party;
+}
+
+async function ensureCustomerParty(client, organizationId, partyId) {
+  const party = await ensureParty(client, organizationId, partyId);
+  if (party.partyType !== "CUSTOMER") {
+    throw accountingError("INVALID_CUSTOMER_PARTY", "partyId");
+  }
+  return party;
+}
+
+async function createExpenseBillPosting(
+  client,
+  {
+    organizationId,
+    profileId,
+    amountPaise,
+    occurredAt,
+    actorAdminId,
+    suppliedReference = null,
+    billingMonth = null,
+  },
+) {
+  const reference = await nextReference(client, {
+    organizationId,
+    occurredAt,
+    documentType: "EXB",
+    reference: suppliedReference,
+  });
+  const bill = await client.foundationAccountingExpenseBill.create({
+    data: {
+      organizationId,
+      profileId,
+      amountPaise,
+      reference,
+      billingMonth,
+      occurredAt,
+      createdByAdminId: actorAdminId,
+    },
+  });
+  await client.foundationLotteryLedgerEntry.createMany({
+    data: [
+      {
+        organizationId,
+        transactionId: bill.id,
+        sourceType: "ACCOUNTING_EXPENSE_BILL",
+        sourceId: bill.id,
+        lineNumber: 1,
+        accountCode: "OPERATING_EXPENSE",
+        side: "DEBIT",
+        amountPaise,
+        occurredAt,
+        createdByAdminId: actorAdminId,
+      },
+      {
+        organizationId,
+        transactionId: bill.id,
+        sourceType: "ACCOUNTING_EXPENSE_BILL",
+        sourceId: bill.id,
+        lineNumber: 2,
+        accountCode: "EXPENSE_PAYABLE",
+        side: "CREDIT",
+        amountPaise,
+        occurredAt,
+        createdByAdminId: actorAdminId,
+      },
+    ],
+  });
+  await client.foundationLotteryAuditEvent.create({
+    data: {
+      organizationId,
+      eventType:
+        billingMonth === null
+          ? "EXPENSE_BILL_RECORDED"
+          : "MONTHLY_EXPENSE_BILL_GENERATED",
+      entityType: "EXPENSE_BILL",
+      entityId: bill.id,
+      actorAdminId,
+      metadata: {
+        profileId,
+        reference,
+        amountPaise: amountPaise.toString(),
+        billingMonth,
+      },
+    },
+  });
+  return bill;
+}
+
+async function writePostedSaleArtifacts(
+  client,
+  { sale, calculated, organizationId, occurredAt, actorAdminId },
+) {
+  const ledger = buildLotterySaleLedger(calculated);
+  const movements = [
+    {
+      movementType: "DISPATCH",
+      quantity: BigInt(calculated.dispatchQuantity),
+    },
+    ...(BigInt(calculated.returnQuantity) > 0n
+      ? [
+          {
+            movementType: "RETURN",
+            quantity: BigInt(calculated.returnQuantity),
+          },
+        ]
+      : []),
+  ];
+  const existingMovements =
+    await client.foundationLotteryStockMovement.findMany({
+      where: { organizationId },
+    });
+  const [stockCorrections, dailyStock, stockClearances] = await Promise.all([
+    client.foundationAccountingCorrection.findMany({ where: { organizationId } }),
+    client.foundationLotteryStockistEntry.findMany({ where: { organizationId } }),
+    client.foundationLotteryEntryClearance.findMany({ where: { organizationId } }),
+  ]);
+  const activeMovements = projectAccountingRows(existingMovements, stockCorrections, "STOCK_MOVEMENT")
+    .filter((row) => !rowWasCleared(stockClearances, row, clearanceScopeForStockMovement(row)));
+  const effectiveStock = effectiveStockistEntries(activeMovements,
+    visibleAfterClearances(stockClearances,
+      projectAccountingRows(dailyStock, stockCorrections, "STOCKIST_ENTRY", { includeVoided: true }), "STOCKIST"), []);
+  stockSummary([
+    ...activeMovements.filter((row) => !isStockistMovement(row)).map((movement) => ({
+      type: movement.movementType, quantity: movement.quantity,
+    })),
+    ...effectiveStock.flatMap((row) => [
+      { type: "RECEIPT", quantity: row.purchaseQuantity },
+      { type: "STOCKIST_RETURN", quantity: row.totalReturnQuantity },
+    ]),
+    ...movements.map((movement) => ({
+      type: movement.movementType,
+      quantity: movement.quantity,
+    })),
+  ]);
+  await client.foundationLotteryStockMovement.createMany({
+    data: movements.map((movement) => ({
+      organizationId,
+      movementType: movement.movementType,
+      quantity: movement.quantity,
+      reference: sale.reference,
+      occurredAt,
+      createdByAdminId: actorAdminId,
+    })),
+  });
+  await client.foundationLotteryLedgerEntry.createMany({
+    data: ledger.map((entry) => ({
+      organizationId,
+      transactionId: sale.id,
+      sourceType: "LOTTERY_SALE",
+      sourceId: sale.id,
+      lineNumber: entry.lineNumber,
+      accountCode: entry.accountCode,
+      side: entry.side,
+      amountPaise: BigInt(entry.amountPaise),
+      occurredAt,
+      createdByAdminId: actorAdminId,
+    })),
+  });
+  return ledger;
+}
+
+async function persistExistingSellerDraft(
+  client,
+  { existing, organizationId, expectedVersion, data, operationId },
+) {
+  if (!operationId) {
+    return client.foundationLotterySale.update({
+      where: { id: existing.id },
+      data,
+    });
+  }
+  return updateVersionedSellerDraft(client, {
+    existing,
+    organizationId,
+    expectedVersion,
+    data,
+  });
+}
+
 function createLotteryAccountingService({ prisma, now = () => new Date() }) {
   if (!prisma) throw new Error("A Prisma client is required.");
   const accountingCorrectionService = createAccountingCorrectionService({ prisma });
@@ -634,14 +819,6 @@ function createLotteryAccountingService({ prisma, now = () => new Date() }) {
         orderBy: { createdAt: "asc" },
       });
     return serialize(organizations);
-  }
-
-  async function ensureSellerParty(client, organizationId, partyId) {
-    const party = await ensureParty(client, organizationId, partyId);
-    if (party.partyType !== "SELLER") {
-      throw accountingError("INVALID_SALE_PARTY", "partyId");
-    }
-    return party;
   }
 
   function postingContext(input) {
@@ -840,14 +1017,6 @@ function createLotteryAccountingService({ prisma, now = () => new Date() }) {
   }
 
 
-  async function ensureCustomerParty(client, organizationId, partyId) {
-    const party = await ensureParty(client, organizationId, partyId);
-    if (party.partyType !== "CUSTOMER") {
-      throw accountingError("INVALID_CUSTOMER_PARTY", "partyId");
-    }
-    return party;
-  }
-
   async function createExpenseCategory(input, actorAdminId) {
     const organizationId = requiredText(input?.organizationId, "organizationId");
     const name = requiredText(input?.name, "name");
@@ -949,84 +1118,6 @@ function createLotteryAccountingService({ prisma, now = () => new Date() }) {
       });
       return serialize(updated);
     });
-  }
-
-  async function createExpenseBillPosting(
-    client,
-    {
-      organizationId,
-      profileId,
-      amountPaise,
-      occurredAt,
-      actorAdminId,
-      suppliedReference = null,
-      billingMonth = null,
-    },
-  ) {
-    const reference = await nextReference(client, {
-      organizationId,
-      occurredAt,
-      documentType: "EXB",
-      reference: suppliedReference,
-    });
-    const bill = await client.foundationAccountingExpenseBill.create({
-      data: {
-        organizationId,
-        profileId,
-        amountPaise,
-        reference,
-        billingMonth,
-        occurredAt,
-        createdByAdminId: actorAdminId,
-      },
-    });
-    await client.foundationLotteryLedgerEntry.createMany({
-      data: [
-        {
-          organizationId,
-          transactionId: bill.id,
-          sourceType: "ACCOUNTING_EXPENSE_BILL",
-          sourceId: bill.id,
-          lineNumber: 1,
-          accountCode: "OPERATING_EXPENSE",
-          side: "DEBIT",
-          amountPaise,
-          occurredAt,
-          createdByAdminId: actorAdminId,
-        },
-        {
-          organizationId,
-          transactionId: bill.id,
-          sourceType: "ACCOUNTING_EXPENSE_BILL",
-          sourceId: bill.id,
-          lineNumber: 2,
-          accountCode: "EXPENSE_PAYABLE",
-          side: "CREDIT",
-          amountPaise,
-          occurredAt,
-          createdByAdminId: actorAdminId,
-        },
-      ],
-    });
-    await client.foundationLotteryAuditEvent.create({
-      data: {
-        organizationId,
-        eventType:
-          billingMonth === null
-            ? "EXPENSE_BILL_RECORDED"
-            : "MONTHLY_EXPENSE_BILL_GENERATED",
-        entityType: "EXPENSE_BILL",
-        entityId: bill.id,
-        actorAdminId,
-        metadata: {
-          profileId,
-          reference,
-          amountPaise: amountPaise.toString(),
-          billingMonth,
-        },
-      },
-    });
-    return bill;
   }
 
   async function ensureRecurringProfileBills(
@@ -1824,79 +1915,6 @@ function createLotteryAccountingService({ prisma, now = () => new Date() }) {
     });
   }
 
-  async function writePostedSaleArtifacts(
-    client,
-    { sale, calculated, organizationId, occurredAt, actorAdminId },
-  ) {
-    const ledger = buildLotterySaleLedger(calculated);
-    const movements = [
-      {
-        movementType: "DISPATCH",
-        quantity: BigInt(calculated.dispatchQuantity),
-      },
-      ...(BigInt(calculated.returnQuantity) > 0n
-        ? [
-            {
-              movementType: "RETURN",
-              quantity: BigInt(calculated.returnQuantity),
-            },
-          ]
-        : []),
-    ];
-    const existingMovements =
-      await client.foundationLotteryStockMovement.findMany({
-        where: { organizationId },
-      });
-    const [stockCorrections, dailyStock, stockClearances] = await Promise.all([
-      client.foundationAccountingCorrection.findMany({ where: { organizationId } }),
-      client.foundationLotteryStockistEntry.findMany({ where: { organizationId } }),
-      client.foundationLotteryEntryClearance.findMany({ where: { organizationId } }),
-    ]);
-    const activeMovements = projectAccountingRows(existingMovements, stockCorrections, "STOCK_MOVEMENT")
-      .filter((row) => !rowWasCleared(stockClearances, row, clearanceScopeForStockMovement(row)));
-    const effectiveStock = effectiveStockistEntries(activeMovements,
-      visibleAfterClearances(stockClearances,
-        projectAccountingRows(dailyStock, stockCorrections, "STOCKIST_ENTRY", { includeVoided: true }), "STOCKIST"), []);
-    stockSummary([
-      ...activeMovements.filter((row) => !isStockistMovement(row)).map((movement) => ({
-        type: movement.movementType, quantity: movement.quantity,
-      })),
-      ...effectiveStock.flatMap((row) => [
-        { type: "RECEIPT", quantity: row.purchaseQuantity },
-        { type: "STOCKIST_RETURN", quantity: row.totalReturnQuantity },
-      ]),
-      ...movements.map((movement) => ({
-        type: movement.movementType,
-        quantity: movement.quantity,
-      })),
-    ]);
-    await client.foundationLotteryStockMovement.createMany({
-      data: movements.map((movement) => ({
-        organizationId,
-        movementType: movement.movementType,
-        quantity: movement.quantity,
-        reference: sale.reference,
-        occurredAt,
-        createdByAdminId: actorAdminId,
-      })),
-    });
-    await client.foundationLotteryLedgerEntry.createMany({
-      data: ledger.map((entry) => ({
-        organizationId,
-        transactionId: sale.id,
-        sourceType: "LOTTERY_SALE",
-        sourceId: sale.id,
-        lineNumber: entry.lineNumber,
-        accountCode: entry.accountCode,
-        side: entry.side,
-        amountPaise: BigInt(entry.amountPaise),
-        occurredAt,
-        createdByAdminId: actorAdminId,
-      })),
-    });
-    return ledger;
-  }
-
   async function createSellerSale(
     client,
     { input, actorAdminId, status },
@@ -1926,24 +1944,6 @@ function createLotteryAccountingService({ prisma, now = () => new Date() }) {
     const calculated = saleCalculation(party, organization, input);
     assertPositiveDispatch(calculated);
     return calculated;
-  }
-
-  async function persistExistingSellerDraft(
-    client,
-    { existing, organizationId, expectedVersion, data, operationId },
-  ) {
-    if (!operationId) {
-      return client.foundationLotterySale.update({
-        where: { id: existing.id },
-        data,
-      });
-    }
-    return updateVersionedSellerDraft(client, {
-      existing,
-      organizationId,
-      expectedVersion,
-      data,
-    });
   }
 
   async function saveExistingDailySellerDraft(
