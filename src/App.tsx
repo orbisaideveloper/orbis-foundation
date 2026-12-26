@@ -247,17 +247,23 @@ function App() {
   const previewMode = isReadOnlyPreviewPath();
   const publicAccountingMode = isPublicAccountingPath();
 
-  return (
-    <div className="min-h-screen bg-[#F8FAFC] font-sans selection:bg-green-100">
-      {previewMode ? (
+  const renderRoute = () => {
+    if (previewMode) return (
         <ReadOnlyPreviewApp />
-      ) : publicAccountingMode ? (
+      );
+    if (publicAccountingMode) return (
         <PublicAccountingApp />
-      ) : (
+      );
+    return (
         <AdminCoreProvider>
           <AuthenticatedAdminApp />
         </AdminCoreProvider>
-      )}
+      );
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] font-sans selection:bg-green-100">
+      {renderRoute()}
     </div>
   );
 }

@@ -109,7 +109,9 @@ function sendPublicOrganizationError(res, error) {
     );
   }
 
-  const status = required ? 400 : identityNotLinked ? 409 : 503;
+  let status = 503;
+  if (required) status = 400;
+  else if (identityNotLinked) status = 409;
   const publicCode =
     required || identityNotLinked
       ? code
@@ -136,6 +138,42 @@ function sendPublicModelError(res) {
   });
 }
 
+async function withAccountingError(res, action) {
+  try {
+    return await action();
+  } catch (error) {
+    return sendAccountingError(res, error);
+  }
+}
+
+function publicIdentityContext(req) {
+  return {
+    ...req.publicUser,
+    ...req.publicVerifiedContact,
+  };
+}
+
+function sendIdentityError(res, error) {
+  const statusByCode = {
+    PARTY_CLAIM_NOT_FOUND: 404,
+    PARTY_ALREADY_CLAIMED: 409,
+    REQUIRED_FIELD: 400,
+    VERIFIED_CONTACT_REQUIRED: 400,
+  };
+  const status = statusByCode[error?.code] || 503;
+  const code =
+    status === 503 ? "LOTTERY_ACCOUNTING_UNAVAILABLE" : error.code;
+  res.setHeader(CACHE_CONTROL, NO_STORE);
+  return res.status(status).json({
+    success: false,
+    error: {
+      category: "lottery_accounting",
+      code,
+      ...(error?.field ? { field: error.field } : {}),
+    },
+  });
+}
+
 function createPublicLotteryAccountingRouter({
   prisma,
   authMiddleware,
@@ -147,7 +185,7 @@ function createPublicLotteryAccountingRouter({
 }) {
   if (!prisma) throw new Error("A Prisma client is required.");
   if (typeof authMiddleware !== "function") {
-    throw new Error("Public authentication middleware is required.");
+    throw new TypeError("Public authentication middleware is required.");
   }
 
   const router = express.Router();
@@ -190,14 +228,6 @@ function createPublicLotteryAccountingRouter({
         include: { organization: true },
       });
     return membership?.organization?.status === "ACTIVE" ? membership : null;
-  }
-
-  async function withAccountingError(res, action) {
-    try {
-      return await action();
-    } catch (error) {
-      return sendAccountingError(res, error);
-    }
   }
 
   async function requireActiveOrganization(req, res, organizationId) {
@@ -646,34 +676,6 @@ function createPublicLotteryAccountingRouter({
       return sendPublicAccountError(res, error);
     }
   });
-
-  function publicIdentityContext(req) {
-    return {
-      ...req.publicUser,
-      ...(req.publicVerifiedContact || {}),
-    };
-  }
-
-  function sendIdentityError(res, error) {
-    const statusByCode = {
-      PARTY_CLAIM_NOT_FOUND: 404,
-      PARTY_ALREADY_CLAIMED: 409,
-      REQUIRED_FIELD: 400,
-      VERIFIED_CONTACT_REQUIRED: 400,
-    };
-    const status = statusByCode[error?.code] || 503;
-    const code =
-      status === 503 ? "LOTTERY_ACCOUNTING_UNAVAILABLE" : error.code;
-    res.setHeader(CACHE_CONTROL, NO_STORE);
-    return res.status(status).json({
-      success: false,
-      error: {
-        category: "lottery_accounting",
-        code,
-        ...(error?.field ? { field: error.field } : {}),
-      },
-    });
-  }
 
   async function identityAction(res, action, successStatus = 200) {
     try {

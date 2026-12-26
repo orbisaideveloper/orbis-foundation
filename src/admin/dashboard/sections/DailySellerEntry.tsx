@@ -1,3 +1,4 @@
+import { accountingOperationId } from "../../models/accountingOperationId";
 import { accountingBusinessDate, accountingToday } from "../../models/lotteryAccountingBusinessDate";
 import { sellerWorkingRecordVoided, sellerVoidForDay } from "../../models/lotteryAccountingLocalProjection";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -96,8 +97,7 @@ function sellerExpectedVersion(row: DailySellerRow) {
 }
 
 function fallbackSellerSyncOperationId() {
-  const id =
-    globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+  const id = accountingOperationId();
   return `SELLER_ROW_SYNC:FALLBACK:${id}`;
 }
 
@@ -240,14 +240,8 @@ function buildRows({
           sale.partyId === party.id &&
           isSameEntryDate(sale.occurredAt, selectedDate),
       );
-      return [
-        party.id,
-        draft
-          ? rowFromSale(draft)
-          : posted
-            ? rowFromSale(posted)
-            : blankRow(party.id),
-      ];
+      const existing = draft || posted;
+      return [party.id, existing ? rowFromSale(existing) : blankRow(party.id)];
     }),
   ) as Record<string, DailySellerRow>;
 }
@@ -1008,7 +1002,7 @@ export function DailySellerEntry({
         .then((records) => {
           if (!records.length) return;
           for (const record of records) {
-            if (sellerWorkingRecordVoided(workspaceRef.current, { partyId: record.payload.partyId, occurredAt: record.entityKey.match(/:SELLER_DAILY:[^:]+:(.+)$/)?.[1] || "", row: record.payload, updatedAt: record.updatedAt })) continue;
+            if (sellerWorkingRecordVoided(workspaceRef.current, { partyId: record.payload.partyId, occurredAt: /:SELLER_DAILY:[^:]+:(.+)$/.exec(record.entityKey)?.[1] || "", row: record.payload, updatedAt: record.updatedAt })) continue;
             dirtyPartyIdsRef.current.add(record.payload.partyId);
           }
           setAutosaveVersion((current) => current + 1);

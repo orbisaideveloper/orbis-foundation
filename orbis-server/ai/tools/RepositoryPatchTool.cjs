@@ -224,7 +224,7 @@ class RepositoryPatchTool {
       }
 
       if (
-        next.indexOf(edit.oldText, firstIndex + 1) >= 0
+        next.includes(edit.oldText, firstIndex + 1)
       ) {
         throw patchError(ERR_AMBIGUOUS);
       }

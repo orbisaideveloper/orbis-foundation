@@ -25,14 +25,14 @@ const chatMessages = z.array(message).min(1).max(12).refine(
   ) && messages.at(-1).role === "user",
 );
 const planetIds = ["Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Rahu", "Ketu"];
-const angle = z.number().finite().min(0).lt(360);
+const angle = z.number().min(0).lt(360);
 const planet = z.object({
   id: z.enum(planetIds), longitude: angle, sign: z.number().int().min(0).max(11),
-  degree: z.number().finite().min(0).lt(30), house: z.number().int().min(1).max(12),
+  degree: z.number().min(0).lt(30), house: z.number().int().min(1).max(12),
   retrograde: z.boolean(),
 }).strict();
 const chartFacts = z.object({
-  utc: z.string().datetime(), ascendant: angle, ayanamsa: angle,
+  utc: z.iso.datetime(), ascendant: angle, ayanamsa: angle,
   engine: z.literal("Astronomy Engine 2.1.19"),
   method: z.literal("Lahiri J2000 anchor; IERS UTC/TT (1972+); whole-sign; true-frame mean nodes"),
   timePolicy: nonEmptyText(2000), planets: z.array(planet).length(9),

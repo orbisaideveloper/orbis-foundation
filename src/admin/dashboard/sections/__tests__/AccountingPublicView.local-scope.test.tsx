@@ -1,11 +1,13 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type {
   LotteryAccountingClient,
   LotteryAccountingReadClient,
 } from "../../../models/lotteryAccountingClient";
 import type { ManagedProductModelVersion } from "../../../models/types";
+
+const PUBLIC_MENU_LABEL = "Accounting public menu";
 
 const capturedWorkspace = vi.hoisted(() => ({
   api: null as LotteryAccountingClient | null,
@@ -105,6 +107,23 @@ describe("AccountingPublicView local data scope", () => {
       name: "Seller One",
     });
     expect(createParty).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens an accessible native drawer and closes from its overlay or keyboard", () => {
+    const demoApi: LotteryAccountingReadClient = {
+      listOrganizations: vi.fn().mockResolvedValue([]), loadWorkspace: vi.fn(),
+    };
+    render(<AccountingPublicView mode="PREVIEW" version={version} demoApi={demoApi} onBack={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open public menu" }));
+    const dialog = screen.getByRole("dialog", { name: PUBLIC_MENU_LABEL });
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog).toHaveAttribute("open");
+    fireEvent.click(screen.getByRole("button", { name: "Close public menu overlay" }));
+    expect(screen.queryByRole("dialog", { name: PUBLIC_MENU_LABEL })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open public menu" }));
+    fireEvent.keyDown(within(screen.getByRole("dialog", { name: PUBLIC_MENU_LABEL }))
+      .getByRole("button", { name: "Close public menu", exact: true }), { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: PUBLIC_MENU_LABEL })).not.toBeInTheDocument();
   });
 
 });

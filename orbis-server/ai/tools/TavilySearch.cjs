@@ -6,21 +6,19 @@ const MAX_SOURCE_PUBLISHED_AT_CHARS = 80;
 const MAX_RESULT_CONTENT_CHARS = 3_000;
 
 const TavilyResultSchema = z
-  .object({
+  .looseObject({
     title: z.unknown().optional(),
     url: z.unknown().optional(),
     content: z.unknown().optional(),
     published_date: z.unknown().optional(),
     publishedAt: z.unknown().optional(),
-  })
-  .passthrough();
+  });
 
 const TavilyResponseSchema = z
-  .object({
+  .looseObject({
     answer: z.unknown().optional(),
     results: z.array(TavilyResultSchema).max(20).optional(),
-  })
-  .passthrough();
+  });
 
 function boundedText(value, maxChars) {
   if (typeof value !== "string") return "";

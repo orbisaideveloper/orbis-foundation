@@ -340,6 +340,9 @@ function analyzeLotterySummary(summary) {
     throw accountingError("UNVERIFIED_SUMMARY", "summary");
   }
   const outstanding = BigInt(summary.outstandingPaise);
+  let outstandingStatus = "CLEAR";
+  if (outstanding > 0n) outstandingStatus = "DUE";
+  else if (outstanding < 0n) outstandingStatus = "CREDIT";
   const operatingResult = BigInt(summary.operatingResultPaise);
   return Object.freeze([
     Object.freeze({
@@ -351,7 +354,7 @@ function analyzeLotterySummary(summary) {
     }),
     Object.freeze({
       skill: "outstanding-dues",
-      status: outstanding > 0n ? "DUE" : outstanding < 0n ? "CREDIT" : "CLEAR",
+      status: outstandingStatus,
       amountPaise: outstanding.toString(),
       sourceFields: ["netPayablePaise", "collectedPaise"],
     }),

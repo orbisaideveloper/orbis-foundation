@@ -15,6 +15,7 @@ describe("messageActions", () => {
     delete navigator.clipboard;
     // @ts-expect-error cleaning up test-only globals
     delete navigator.share;
+    Reflect.deleteProperty(document, "execCommand");
   });
 
   describe("copyMessageContent", () => {
@@ -50,6 +51,12 @@ describe("messageActions", () => {
 
       await expect(copyMessageContent(SHORT_MESSAGE)).resolves.toBe(true);
       expect(execCommand).toHaveBeenCalledWith("copy");
+    });
+    it("removes the temporary private message field even if the fallback throws", async () => {
+      Object.assign(document, { execCommand: vi.fn(() => { throw new Error("denied"); }) });
+      const countBefore = document.querySelectorAll("textarea").length;
+      await expect(copyMessageContent(SAMPLE_MESSAGE)).resolves.toBe(false);
+      expect(document.querySelectorAll("textarea")).toHaveLength(countBefore);
     });
   });
 

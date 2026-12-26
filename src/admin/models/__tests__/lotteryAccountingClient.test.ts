@@ -86,6 +86,19 @@ describe("lotteryAccountingClient", () => {
     );
   });
 
+  it("rejects malformed party identifiers before sending a profile update", async () => {
+    for (const partyId of [undefined, "", " ", { id: "party-1" }, 123]) {
+      await expect(lotteryAccountingClient.updatePartyProfile({ partyId })).rejects.toThrow("INVALID_PARTY_ID");
+    }
+    expect(authenticatedAdminFetch).not.toHaveBeenCalled();
+    authenticatedAdminFetch.mockResolvedValueOnce(new Response("{}"));
+    await lotteryAccountingClient.updatePartyProfile({ partyId: "party 1" });
+    expect(authenticatedAdminFetch).toHaveBeenCalledWith(
+      "/api/admin/models/orbis-accounting-ai/modules/lottery/parties/party%201/profile",
+      expect.objectContaining({ method: "PATCH" }),
+    );
+  });
+
   it("does not expose server failure details", async () => {
     authenticatedAdminFetch.mockResolvedValue(
       new Response(

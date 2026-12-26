@@ -184,11 +184,8 @@ export function AccountingPublicView({
   const workspaceApi =
     publicUserMode && publicApi ? publicApi : readOnlyApi;
   const isPreview = mode === "PREVIEW";
-  const inspectionLabel = publicUserMode
-    ? "Public Accounting"
-    : isPreview
-      ? "Publish Preview"
-      : "Published Live Inspection";
+  const adminInspectionLabel = isPreview ? "Publish Preview" : "Published Live Inspection";
+  const inspectionLabel = publicUserMode ? "Public Accounting" : adminInspectionLabel;
   const isClassic = appearance === "CLASSIC";
 
   const selectAppearance = (next: AccountingAppearance) => {
@@ -403,20 +400,21 @@ export function AccountingPublicView({
           </div>
 
           {drawerOpen && (
-            <div
-              className="orbis-public-drawer-backdrop"
-              role="presentation"
-              onClick={(event) => {
-                if (event.target === event.currentTarget) {
-                  setDrawerOpen(false);
-                }
-              }}
-            >
-              <aside
+            <div className="orbis-public-drawer-backdrop">
+              <button
+                type="button"
+                className="orbis-public-drawer-scrim"
+                aria-label="Close public menu overlay"
+                onClick={() => setDrawerOpen(false)}
+              />
+              <dialog
+                open
                 className="orbis-public-drawer"
-                role="dialog"
                 aria-modal="true"
                 aria-label="Accounting public menu"
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setDrawerOpen(false);
+                }}
               >
                 <div className="orbis-public-drawer-header">
                   <div>
@@ -546,7 +544,7 @@ export function AccountingPublicView({
                     </p>
                   </div>
                 </section>
-              </aside>
+              </dialog>
             </div>
           )}
         </div>

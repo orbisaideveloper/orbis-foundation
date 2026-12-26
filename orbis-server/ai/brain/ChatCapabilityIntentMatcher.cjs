@@ -119,8 +119,11 @@ const CAPABILITY_PHRASES = [
 // Bengali (Bangla) Unicode block: U+0980–U+09FF.
 const BENGALI_RANGE = /[\u0980-\u09FF]/;
 
-const EXPLICIT_BENGALI_REPLY_PATTERN =
-  /(?:\b(?:banglay|banglai|banglate)\b|\b(?:answer|reply|respond|write|say|tell|explain)\b.{0,24}\b(?:in|using)\s+(?:bangla|bengali)\b|\b(?:bangla|bengali)\b.{0,32}\b(?:bojhao|bolo|bolun|likho|likhun|uttor)\b)/iu;
+const EXPLICIT_BENGALI_REPLY_PATTERNS = [
+  /\b(?:banglay|banglai|banglate)\b/iu,
+  /\b(?:answer|reply|respond|write|say|tell|explain)\b.{0,24}\b(?:in|using)\s+(?:bangla|bengali)\b/iu,
+  /\b(?:bangla|bengali)\b.{0,32}\b(?:bojhao|bolo|bolun|likho|likhun|uttor)\b/iu,
+];
 
 const WEATHER_TOKEN =
   /^(?:weather|আবহাওয়া|আবহাওয়া|ওয়েদার|ওয়েদার)(?:টা|টি)?$/iu;
@@ -532,7 +535,7 @@ function detectLanguage(message) {
 
   return (
     BENGALI_RANGE.test(text) ||
-    EXPLICIT_BENGALI_REPLY_PATTERN.test(text)
+    EXPLICIT_BENGALI_REPLY_PATTERNS.some(pattern => pattern.test(text))
   )
     ? "bn"
     : "en";

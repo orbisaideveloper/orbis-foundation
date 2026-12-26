@@ -192,8 +192,13 @@ export default function SystemLogManager() {
       .catch(() => setFileContent("// Failed to fetch file content"));
   };
 
-  const handleCopyCode = () => {
-    navigator.clipboard.writeText(fileContent);
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(fileContent);
+    } catch {
+      setIsCopied(false);
+      return;
+    }
     setIsCopied(true);
     if (copyCodeTimerRef.current !== null) {
       clearTimeout(copyCodeTimerRef.current);
@@ -204,7 +209,7 @@ export default function SystemLogManager() {
     }, 2000);
   };
 
-  const handleCopyTree = () => {
+  const handleCopyTree = async () => {
     const generateTreeText = (items: SourceTreeNode[], prefix = "") => {
       let text = "";
       items.forEach((item, idx) => {
@@ -222,7 +227,12 @@ export default function SystemLogManager() {
     };
     const fullTreeText =
       "ORBIS Foundation Project Structure:\n\n" + generateTreeText(treeData);
-    navigator.clipboard.writeText(fullTreeText);
+    try {
+      await navigator.clipboard.writeText(fullTreeText);
+    } catch {
+      setIsTreeCopied(false);
+      return;
+    }
     setIsTreeCopied(true);
     if (copyTreeTimerRef.current !== null) {
       clearTimeout(copyTreeTimerRef.current);

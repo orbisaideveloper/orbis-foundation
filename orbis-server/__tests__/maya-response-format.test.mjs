@@ -19,6 +19,15 @@ describe("Maya output format interoperability", () => {
       expect(parseMayaResponse("general.chat", { content })).toBeNull();
     }
   });
+  it("accepts whitespace around a complete fence but never salvages incomplete transport framing", () => {
+    const reply = '{"reply":"fixture"}';
+    for (const content of ["```json\n\n" + reply + "\n```", "``` \t\n" + reply + "\n```", "```json\r\n" + reply + "\r\n```"]) {
+      expect(parseMayaResponse("general.chat", { content })).toEqual({ reply: "fixture" });
+    }
+    for (const content of ["```json" + " ".repeat(20_000) + reply + "\n```", "```json\n" + reply + "```", "```json\n" + reply + "\n``` trailing"]) {
+      expect(parseMayaResponse("general.chat", { content })).toBeNull();
+    }
+  });
   it("preserves chart contradiction rejection inside transport wrappers", () => {
     const chart = { ascendant: 291, planets: [{ id: "Sun", sign: 0 }] };
     expect(parseMayaResponse("astro.interpretation", { content: '```json\n{"reply":"আপনার লগ্ন কর্কট।"}\n```' }, chart)).toBeNull();

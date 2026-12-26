@@ -20,12 +20,11 @@ export async function registerAccountingPwa(
   const pathname =
     environment.pathname ??
     (typeof window === "undefined" ? "/" : window.location.pathname);
-  const serviceWorker =
-    environment.serviceWorker !== undefined
-      ? environment.serviceWorker
-      : typeof navigator !== "undefined" && "serviceWorker" in navigator
-        ? navigator.serviceWorker
-        : null;
+  let serviceWorker = environment.serviceWorker;
+  if (serviceWorker === undefined) {
+    serviceWorker = typeof navigator !== "undefined" && "serviceWorker" in navigator
+      ? navigator.serviceWorker : null;
+  }
 
   if (
     !production ||

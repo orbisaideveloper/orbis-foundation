@@ -9,12 +9,12 @@ const MAX_LEARNING_EVENTS_PER_BATCH = 25;
 
 const LearningEventSchema = z
   .object({
-    eventId: z.string().uuid(),
+    eventId: z.uuid(),
     schemaVersion: z.literal(LEARNING_EVENT_SCHEMA_VERSION).default(
       LEARNING_EVENT_SCHEMA_VERSION,
     ),
     kind: z.literal("decision-feedback"),
-    occurredAt: z.string().max(40).datetime({ offset: true }),
+    occurredAt: z.iso.datetime({ offset: true }).max(40),
     decision: BrainDecisionTraceSchema,
     outcome: z.enum(["confirmed", "corrected", "failed"]),
     feedbackCode: z.enum([
@@ -32,7 +32,7 @@ const LearningEventSchema = z
     const isConfirmed = event.outcome === "confirmed";
     if (isConfirmed !== (event.feedbackCode === "confirmed")) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["feedbackCode"],
         message: "Confirmed outcomes must use the confirmed feedback code",
       });
@@ -43,7 +43,7 @@ const LearningEventSchema = z
       event.outcome !== "failed"
     ) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["outcome"],
         message: "Missing required evidence is a failed outcome",
       });
@@ -63,7 +63,7 @@ const LearningEventBatchSchema = z
     batch.events.forEach((event, index) => {
       if (eventIds.has(event.eventId)) {
         context.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: ["events", index, "eventId"],
           message: "Each eventId must occur once per batch",
         });

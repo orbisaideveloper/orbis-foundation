@@ -1,10 +1,12 @@
+type LotteryQuantity = string | number | bigint;
+
 export interface LotterySellerCalculationInput {
-  dispatchQuantity: string | number | bigint;
-  morningReturnQuantity: string | number | bigint;
-  dayReturnQuantity: string | number | bigint;
-  eveningReturnQuantity: string | number | bigint;
-  ticketRatePaise: string | number | bigint;
-  commissionPaise: string | number | bigint;
+  dispatchQuantity: LotteryQuantity;
+  morningReturnQuantity: LotteryQuantity;
+  dayReturnQuantity: LotteryQuantity;
+  eveningReturnQuantity: LotteryQuantity;
+  ticketRatePaise: LotteryQuantity;
+  commissionPaise: LotteryQuantity;
   tdsRateBps: number;
 }
 
@@ -23,7 +25,7 @@ export interface LotterySellerCalculation {
   hasInvalidCommission: boolean;
 }
 
-function naturalBigInt(value: string | number | bigint): bigint {
+function naturalBigInt(value: LotteryQuantity): bigint {
   const normalized = String(value);
   return /^\d+$/.test(normalized) ? BigInt(normalized) : 0n;
 }

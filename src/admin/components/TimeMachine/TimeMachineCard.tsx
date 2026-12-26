@@ -109,7 +109,7 @@ export default function TimeMachineCard() {
   };
 
   // 🚀 স্মার্ট কপি লজিক (Markdown ট্যাগসহ)
-  const handleCopy = () => {
+  const handleCopy = async () => {
     const lines = codeContent.split("\n");
     const isFailed = selectedCommit?.status === "FAILED";
 
@@ -135,7 +135,12 @@ export default function TimeMachineCard() {
 
     const finalCopyText = `### 🕒 Time Machine Context: ${isFailed ? "❌ FAILED BUILD" : "✅ STABLE BUILD"} (Commit: ${selectedCommit?.commitId?.slice(0, 8) || "N/A"})\n\n\`\`\`javascript\n${markdownText}\n\`\`\``;
 
-    navigator.clipboard.writeText(finalCopyText);
+    try {
+      await navigator.clipboard.writeText(finalCopyText);
+    } catch {
+      setCopied(false);
+      return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

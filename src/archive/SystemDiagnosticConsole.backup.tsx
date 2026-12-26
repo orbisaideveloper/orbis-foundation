@@ -40,7 +40,7 @@ export default function SystemDiagnosticConsole() {
     let interval: NodeJS.Timeout;
     if (isOpen) {
       setLoading(true);
-      fetchTelemetry();
+      void fetchTelemetry();
       interval = setInterval(fetchTelemetry, 3000); // Real-time fetch every 3s
     }
     return () => clearInterval(interval);
@@ -199,10 +199,14 @@ export default function SystemDiagnosticConsole() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              navigator.clipboard.writeText(getRawData(activeCard));
-              setCopiedText(true);
-              setTimeout(() => setCopiedText(false), 2000);
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(getRawData(activeCard));
+                setCopiedText(true);
+                setTimeout(() => setCopiedText(false), 2000);
+              } catch {
+                setCopiedText(false);
+              }
             }}
             className={`text-[12px] font-bold px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-all active:scale-95 shadow-xs ${copiedText ? "bg-emerald-100 text-emerald-700" : "bg-slate-800 hover:bg-slate-700 text-white"}`}
           >

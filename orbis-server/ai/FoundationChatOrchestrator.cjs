@@ -13,8 +13,11 @@ const PENDING_WEATHER_LOCATION = "weather-location";
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 16_000;
 const MAX_CLARIFICATION_AGE_MS = 10 * 60 * 1000;
-const NEW_REQUEST_PATTERN =
-  /(?:weather|আবহাওয়া|আবহাওয়া|ওয়েদার|ওয়েদার|news|খবর|price|দাম|system info|সিস্টেম তথ্য|read file|ফাইল পড়|pdf|পিডিএফ|excel|এক্সেল|xlsx|xls|sheet|শিট|download|ডাউনলোড|create|make|write|বানাও|বানিয়ে|বানিয়ে|তৈরি)/i;
+const NEW_REQUEST_PATTERNS = [
+  /weather|আবহাওয়া|আবহাওয়া|ওয়েদার|ওয়েদার|news|খবর|price|দাম/i,
+  /system info|সিস্টেম তথ্য|read file|ফাইল পড়|pdf|পিডিএফ|excel|এক্সেল|xlsx|xls|sheet|শিট/i,
+  /download|ডাউনলোড|create|make|write|বানাও|বানিয়ে|বানিয়ে|তৈরি/i,
+];
 
 function normalizeMessages(rawMessages) {
   if (!Array.isArray(rawMessages)) throw new Error("CHAT_INPUT_INVALID");
@@ -77,7 +80,7 @@ function clarificationFollowUp(message, pending, now) {
 
   const weatherRequest = capabilityIntentMatcher.matchWeatherRequest(message);
   const looksClearlyNew =
-    message.length > 120 || NEW_REQUEST_PATTERN.test(message);
+    message.length > 120 || NEW_REQUEST_PATTERNS.some(pattern => pattern.test(message));
   if (weatherRequest?.location || (!weatherRequest && looksClearlyNew)) {
     return { message, state: "replaced" };
   }

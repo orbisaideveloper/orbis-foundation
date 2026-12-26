@@ -48,16 +48,20 @@ describe("Maya gateway boundary", () => {
   });
   it("rejects missing/disallowed origins before authentication", async () => {
     const fixture = setup();
-    for (const origin of [null, "https://attacker.invalid"]) {
+    for (const origin of [null, "https://attacker.invalid", ORIGIN + ".attacker.invalid", "null"]) {
       const request = supertest(fixture.app).post(PATH).send(body());
       if (origin) request.set("Origin", origin);
-      expect((await request).status).toBe(403);
+      const response = await request;
+      expect(response.status).toBe(403);
+      expect(response.headers["access-control-allow-origin"]).toBeUndefined();
     }
     expect(fixture.auth).not.toHaveBeenCalled();
   });
   it("handles preflight and rejects unrelated routes", async () => {
     const { app } = setup();
-    expect((await supertest(app).options(PATH).set("Origin", ORIGIN)).status).toBe(204);
+    const preflight = await supertest(app).options(PATH).set("Origin", ORIGIN);
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe(ORIGIN);
     expect((await supertest(app).get(PATH).set("Origin", ORIGIN)).status).toBe(404);
   });
   it("requires a verified token, JSON and server-derived identity", async () => {

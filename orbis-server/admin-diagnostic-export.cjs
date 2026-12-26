@@ -179,7 +179,7 @@ async function getFoundationTableRow(prisma, table, id) {
     typeof id !== "string" ||
     id.length === 0 ||
     id.length > 200 ||
-    id.includes("\\0")
+    id.includes(String.raw`\0`)
   ) {
     throw foundationTableError("FOUNDATION_TABLE_ROW_NOT_FOUND");
   }

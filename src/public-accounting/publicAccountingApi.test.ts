@@ -56,6 +56,21 @@ describe("public Accounting API client", () => {
     });
   });
 
+  it("rejects malformed party identifiers before sending a public profile update", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, {}));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createPublicLotteryAccountingClient(ACCESS_TOKEN);
+    for (const partyId of [undefined, "", " ", { id: "party-1" }, 123]) {
+      await expect(client.updatePartyProfile({ partyId })).rejects.toThrow("INVALID_PARTY_ID");
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    await client.updatePartyProfile({ partyId: "party 1" });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/accounting/lottery/parties/party%201/profile",
+      expect.objectContaining({ method: "PATCH" }),
+    );
+  });
+
   it("maps missing account and unpublished model to null", async () => {
     const fetchMock = vi
       .fn()

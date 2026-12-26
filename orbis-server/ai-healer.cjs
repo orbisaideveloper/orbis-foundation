@@ -89,8 +89,11 @@ async function runHealer({
   );
 }
 
-if (require.main === module) {
-  runHealer();
+if (require.main?.filename === __filename) {
+  runHealer().catch(() => {
+    console.error("[AI Healer] Unable to complete the interactive review.");
+    process.exitCode = 1;
+  });
 }
 
 module.exports = {

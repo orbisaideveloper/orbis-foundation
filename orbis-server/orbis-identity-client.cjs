@@ -152,7 +152,7 @@ function createOrbisIdentityClient({
       "actor_reference",
     );
     const normalizedRoles = Array.isArray(roles)
-      ? [...new Set(roles.map(optionalText).filter(Boolean))].sort()
+      ? [...new Set(roles.map(optionalText).filter(Boolean))].sort((a, b) => (a < b ? -1 : Number(a > b)))
       : [];
 
     if (!normalizedRoles.length) {

@@ -63,9 +63,9 @@ class GroqProvider extends AIProvider {
       };
     } catch (error) {
       this.markUnavailable();
-      const code = error?.name === "AbortError" ? "PROVIDER_TIMEOUT"
-        : /^PROVIDER_[A-Z0-9_]+$/.test(error?.code || "")
-          ? error.code : "PROVIDER_UNAVAILABLE";
+      let code = "PROVIDER_UNAVAILABLE";
+      if (error?.name === "AbortError") code = "PROVIDER_TIMEOUT";
+      else if (/^PROVIDER_[A-Z0-9_]+$/.test(error?.code || "")) code = error.code;
       throw failure(code);
     } finally {
       clearTimeout(timer);

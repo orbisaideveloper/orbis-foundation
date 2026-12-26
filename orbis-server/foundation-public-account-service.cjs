@@ -51,13 +51,13 @@ function createFoundationPublicAccountService({
 } = {}) {
   if (!repository) throw new Error("A public-account repository is required.");
   if (typeof repository.findByAuthUserId !== "function") {
-    throw new Error("findByAuthUserId repository method is required.");
+    throw new TypeError("findByAuthUserId repository method is required.");
   }
   if (typeof repository.create !== "function") {
-    throw new Error("create repository method is required.");
+    throw new TypeError("create repository method is required.");
   }
   if (typeof repository.updateIdentityLink !== "function") {
-    throw new Error("updateIdentityLink repository method is required.");
+    throw new TypeError("updateIdentityLink repository method is required.");
   }
 
   async function getAccount(authUser) {

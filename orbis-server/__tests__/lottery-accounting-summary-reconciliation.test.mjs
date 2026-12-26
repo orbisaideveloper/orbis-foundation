@@ -53,6 +53,14 @@ describe("Backend and dashboard reconciliation", () => {
     expect(projectRecurringExpenseBills([profile], projected, "2026-11-04")).toHaveLength(3);
   });
 
+  it("projects each recurring month exactly once across a year boundary and leap February", () => {
+    const profile = { id: "salary", scheduleType: "MONTHLY", usualAmountPaise: "40000", recurringStartsAt: "2023-12-31" };
+    const projected = projectRecurringExpenseBills([profile], [], "2024-03-01");
+    expect(projected.map(bill => bill.billingMonth)).toEqual(["2023-12", "2024-01", "2024-02", "2024-03"]);
+    expect(projected.every(bill => bill.amountPaise === 40000n)).toBe(true);
+    expect(projectRecurringExpenseBills([profile], [], "2023-12-30")).toEqual([]);
+  });
+
   it("keeps a signed voucher advance valid when nothing was collected", () => {
     const summary = summarizeLotteryAccounting({ sales: [{ ...sale, commissionPaise: 1000000 }] });
     expect(summary.netPayablePaise).toBe("-400000");

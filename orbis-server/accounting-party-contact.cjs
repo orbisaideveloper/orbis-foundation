@@ -1,13 +1,12 @@
 function normalizePartyEmail(value) {
   if (typeof value !== "string") return null;
   const normalized = value.trim().toLowerCase();
-  if (
-    normalized.length < 3 ||
-    normalized.length > 254 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
-  ) {
-    return null;
-  }
+  if (normalized.length < 3 || normalized.length > 254 || /\s/u.test(normalized)) return null;
+  const parts = normalized.split("@");
+  if (parts.length !== 2 || !parts[0]) return null;
+  const domain = parts[1];
+  const separator = domain.indexOf(".", 1);
+  if (separator < 1 || separator === domain.length - 1) return null;
   return normalized;
 }
 

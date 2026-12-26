@@ -5,7 +5,6 @@ const MAX_EVIDENCE_AGE_MS = 2 * 60 * 1000;
 const MAX_CLOCK_SKEW_MS = 10_000;
 
 const HttpUrlSchema = z
-  .string()
   .url()
   .refine((value) => {
     const protocol = new URL(value).protocol;
@@ -24,7 +23,7 @@ const CandidateSourceSchema = z
 const SearchCandidateSchema = z
   .object({
     answer: z.string().trim().min(1).max(12_000),
-    retrievedAt: z.string().datetime({ offset: true }),
+    retrievedAt: z.iso.datetime({ offset: true }),
     sources: z.array(CandidateSourceSchema).min(1).max(3),
   })
   .strict();

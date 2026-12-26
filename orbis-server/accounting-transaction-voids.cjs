@@ -14,11 +14,16 @@ const TABLES = {
   STOCK_MOVEMENT: "FoundationLotteryStockMovement", SETTLEMENT: "FoundationLotterySettlement",
 };
 function fail(code, field = "entityId") { const error = new Error(code); error.code = code; error.field = field; throw error; }
-function text(value, field) { if (typeof value !== "string" || !value.trim()) fail("REQUIRED_FIELD", field); return value.trim(); }
+function text(value, field) {
+  if (typeof value !== "string" || !value.trim()) {
+    fail("REQUIRED_FIELD", field);
+  }
+  return value.trim();
+}
 function serialize(value) { return JSON.parse(JSON.stringify(value, (_key, item) => typeof item === "bigint" ? item.toString() : item)); }
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]));
+  if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort((a, b) => (a < b ? -1 : Number(a > b))).map((key) => [key, canonical(value[key])]));
   return value;
 }
 function hash(value) { return createHash("sha256").update(JSON.stringify(canonical(serialize(value)))).digest("hex"); }
@@ -84,17 +89,24 @@ async function addCustomerSources(client, request, root, add, adjustments) {
       add("PAYMENT", payment);
     }
 }
+async function addLinkedEntity(client, organizationId, entity, add) {
+  if (entity.type === "SELLER_SALE" || entity.type === "PAYMENT") {
+    const field = entity.type === "SELLER_SALE" ? "saleId" : "paymentId";
+    const settlements = await client.foundationLotterySettlement.findMany({ where: { organizationId, [field]: entity.id } });
+    for (const row of settlements) add("SETTLEMENT", row);
+  }
+  if (entity.type === "STOCK_MOVEMENT" && entity.snapshot.movementType === "RECEIPT") {
+    const returns = await client.foundationLotteryStockMovement.findMany({ where: { organizationId, sourceReceiptId: entity.id, movementType: "STOCKIST_RETURN" } });
+    for (const row of returns) add("STOCK_MOVEMENT", row);
+  }
+}
+
 async function addLinkedSources(client, organizationId, entities, add) {
-  for (const entity of [...entities.values()]) {
-    if (entity.type === "SELLER_SALE" || entity.type === "PAYMENT") {
-      const field = entity.type === "SELLER_SALE" ? "saleId" : "paymentId";
-      const settlements = await client.foundationLotterySettlement.findMany({ where: { organizationId, [field]: entity.id } });
-      for (const row of settlements) add("SETTLEMENT", row);
-    }
-    if (entity.type === "STOCK_MOVEMENT" && entity.snapshot.movementType === "RECEIPT") {
-      const returns = await client.foundationLotteryStockMovement.findMany({ where: { organizationId, sourceReceiptId: entity.id, movementType: "STOCKIST_RETURN" } });
-      for (const row of returns) add("STOCK_MOVEMENT", row);
-    }
+  // add() expands the Map. Freeze the original traversal boundary so newly
+  // discovered entities do not change the legacy one-pass linked-source scope.
+  const initialEntities = Array.from(entities.values());
+  for (const entity of initialEntities) {
+    await addLinkedEntity(client, organizationId, entity, add);
   }
 }
 function validateJournals(ledger) {
@@ -117,7 +129,7 @@ async function buildPlan(client, request) {
     if (!row || row.organizationId !== organizationId) fail("VOID_SOURCE_NOT_FOUND");
     if (wasVoided(corrections, type, row.id)) return;
     const correction = latestCorrection(corrections, type, row.id);
-    const snapshot = { ...row, ...(correction?.replacement || {}) };
+    const snapshot = { ...row, ...correction?.replacement };
     entities.set(`${type}:${row.id}`, { type, id: row.id, snapshot, version: correction?.version || 0 });
     return snapshot;
   };
@@ -148,6 +160,35 @@ function preview(plan) {
       settlements: plan.entities.filter((row) => row.type === "SETTLEMENT").length,
       stockAdjustments: plan.adjustments.filter((row) => row.quantity !== 0n).length } };
 }
+async function writeVoidCorrections(client, { plan, request, deletionId, operationId, requestHash, acknowledgement, reason, actor }) {
+  const rootKey = `${request.entityType}:${request.entityId}`;
+  for (const [index, entity] of plan.entities.entries()) {
+    const isRoot = `${entity.type}:${entity.id}` === rootKey;
+    await client.foundationAccountingCorrection.create({ data: { id: isRoot ? deletionId : randomUUID(),
+      organizationId: request.organizationId, entityType: entity.type, entityId: entity.id,
+      version: entity.version + 1, operationId: isRoot ? operationId : `${operationId}:void:${index}`,
+      requestHash, previousSnapshot: serialize(entity.snapshot), replacement: { voided: true },
+      acknowledgement, reason, actorAdminId: actor } });
+    if (entity.type === "SELLER_SALE") {
+      await client.foundationLotterySale.update({ where: { id: entity.id }, data: { status: "REVERSED" } });
+    }
+  }
+}
+
+async function writeVoidAdjustments(client, { plan, request, deletionId, actor }) {
+  if (plan.ledger.length) await client.foundationLotteryLedgerEntry.createMany({ data: plan.ledger.map((line, index) => ({
+    organizationId: request.organizationId, transactionId: `${deletionId}:VOID`, sourceType: "ACCOUNTING_TRANSACTION_VOID_REVERSAL", sourceId: deletionId,
+    lineNumber: index + 1, accountCode: line.accountCode, side: line.side === "DEBIT" ? "CREDIT" : "DEBIT",
+    amountPaise: line.amountPaise, occurredAt: line.occurredAt, createdByAdminId: actor,
+  })) });
+  for (const [index, adjustment] of plan.adjustments.entries()) {
+    if (adjustment.quantity !== 0n) await client.foundationLotteryStockMovement.create({ data: {
+      organizationId: request.organizationId, movementType: "ADJUSTMENT", quantity: adjustment.quantity,
+      reference: `VOID-${deletionId}-${index}`, occurredAt: adjustment.occurredAt, createdByAdminId: actor,
+    } });
+  }
+}
+
 function createAccountingVoidService({ prisma }) {
   async function previewAccountingVoid(input) {
     const request = scope(input);
@@ -172,29 +213,10 @@ function createAccountingVoidService({ prisma }) {
       }
       plan = await buildPlan(client, request);
       if (plan.token !== previewToken) fail("VOID_CONFLICT", "previewToken");
-      const rootKey = `${request.entityType}:${request.entityId}`;
       const deletionId = randomUUID();
       const acknowledgement = { id: deletionId, operationId, ...preview(plan), voided: true };
-      for (const [index, entity] of plan.entities.entries()) {
-        const isRoot = `${entity.type}:${entity.id}` === rootKey;
-        await client.foundationAccountingCorrection.create({ data: { id: isRoot ? deletionId : randomUUID(),
-          organizationId: request.organizationId, entityType: entity.type, entityId: entity.id,
-          version: entity.version + 1, operationId: isRoot ? operationId : `${operationId}:void:${index}`,
-          requestHash, previousSnapshot: serialize(entity.snapshot), replacement: { voided: true },
-          acknowledgement, reason, actorAdminId: actor } });
-        if (entity.type === "SELLER_SALE") await client.foundationLotterySale.update({ where: { id: entity.id }, data: { status: "REVERSED" } });
-      }
-      if (plan.ledger.length) await client.foundationLotteryLedgerEntry.createMany({ data: plan.ledger.map((line, index) => ({
-        organizationId: request.organizationId, transactionId: `${deletionId}:VOID`, sourceType: "ACCOUNTING_TRANSACTION_VOID_REVERSAL", sourceId: deletionId,
-        lineNumber: index + 1, accountCode: line.accountCode, side: line.side === "DEBIT" ? "CREDIT" : "DEBIT",
-        amountPaise: line.amountPaise, occurredAt: line.occurredAt, createdByAdminId: actor,
-      })) });
-      for (const [index, adjustment] of plan.adjustments.entries()) {
-        if (adjustment.quantity !== 0n) await client.foundationLotteryStockMovement.create({ data: {
-          organizationId: request.organizationId, movementType: "ADJUSTMENT", quantity: adjustment.quantity,
-          reference: `VOID-${deletionId}-${index}`, occurredAt: adjustment.occurredAt, createdByAdminId: actor,
-        } });
-      }
+      await writeVoidCorrections(client, { plan, request, deletionId, operationId, requestHash, acknowledgement, reason, actor });
+      await writeVoidAdjustments(client, { plan, request, deletionId, actor });
       await client.foundationLotteryAuditEvent.create({ data: { organizationId: request.organizationId,
         eventType: "ACCOUNTING_TRANSACTION_VOIDED", entityType: request.entityType, entityId: request.entityId,
         actorAdminId: actor, metadata: serialize({ acknowledgement, entities: plan.entities, reason }) } });

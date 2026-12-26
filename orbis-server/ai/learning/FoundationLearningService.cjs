@@ -237,7 +237,7 @@ function validateReviewPattern(rawPattern) {
   if (!rawPattern || typeof rawPattern !== "object") {
     throw fail("LEARNING_PATTERN_INVALID");
   }
-  const allowedKeys = [
+  const allowedKeys = new Set([
     "route",
     "intent",
     "confidence",
@@ -245,10 +245,10 @@ function validateReviewPattern(rawPattern) {
     "reason",
     "outcome",
     "feedbackCode",
-  ];
+  ]);
   if (
-    Object.keys(rawPattern).some((key) => !allowedKeys.includes(key)) ||
-    Object.keys(rawPattern).length !== allowedKeys.length
+    Object.keys(rawPattern).some((key) => !allowedKeys.has(key)) ||
+    Object.keys(rawPattern).length !== allowedKeys.size
   ) {
     throw fail("LEARNING_PATTERN_INVALID");
   }

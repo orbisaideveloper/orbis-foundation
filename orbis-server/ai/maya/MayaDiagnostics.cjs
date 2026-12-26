@@ -31,6 +31,25 @@ function makeRecord(event, fields = {}, trace = context.getStore()) {
   if (typeof fields.reasoningPresent === "boolean") record.reasoningPresent = fields.reasoningPresent;
   return record;
 }
+function ensurePrivateLogFiles(file) {
+  for (const suffix of ["", ".1", ".2", ".3"]) {
+    const existing = file + suffix;
+    if (!fs.existsSync(existing)) continue;
+    if (fs.lstatSync(existing).isSymbolicLink()) return false;
+    fs.chmodSync(existing, 0o600);
+  }
+  return true;
+}
+
+function rotateLogsIfNeeded(file) {
+  if (!fs.existsSync(file) || fs.statSync(file).size < 512 * 1024) return;
+  for (let i = 2; i >= 1; i--) {
+    const from = `${file}.${i}`, to = `${file}.${i + 1}`;
+    if (fs.existsSync(from)) fs.renameSync(from, to);
+  }
+  fs.renameSync(file, `${file}.1`);
+}
+
 // Bounded, owner-private local logs. Diagnostics must never affect availability.
 function appendRecord(record, directory = path.join(os.homedir(), ".config/orbis/maya-diagnostics")) {
   if (!record) return;
@@ -39,20 +58,8 @@ function appendRecord(record, directory = path.join(os.homedir(), ".config/orbis
     if (fs.lstatSync(directory).isSymbolicLink()) return;
     fs.chmodSync(directory, 0o700);
     const file = path.join(directory, "events.jsonl");
-    for (const suffix of ["", ".1", ".2", ".3"]) {
-      const existing = file + suffix;
-      if (fs.existsSync(existing)) {
-        if (fs.lstatSync(existing).isSymbolicLink()) return;
-        fs.chmodSync(existing, 0o600);
-      }
-    }
-    if (fs.existsSync(file) && fs.statSync(file).size >= 512 * 1024) {
-      for (let i = 2; i >= 1; i--) {
-        const from = `${file}.${i}`, to = `${file}.${i + 1}`;
-        if (fs.existsSync(from)) fs.renameSync(from, to);
-      }
-      fs.renameSync(file, `${file}.1`);
-    }
+    if (!ensurePrivateLogFiles(file)) return;
+    rotateLogsIfNeeded(file);
     fs.appendFileSync(file, JSON.stringify(record) + "\n", { mode: 0o600 });
     fs.chmodSync(file, 0o600);
   } catch { /* Read-only/full disks cannot break a request. */ }

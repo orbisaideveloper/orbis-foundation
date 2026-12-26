@@ -52,7 +52,6 @@ export type LotteryAccountingWorkspaceTab =
   | "ledger"
   | "ai"
   | "masters";
-type WorkspaceTab = LotteryAccountingWorkspaceTab;
 
 export type LotteryAccountingWorkspaceNavigationRequest = Readonly<{
   id: number;
@@ -124,12 +123,12 @@ type LedgerBookType =
   | "pwt"
   | "stock";
 
-const validWorkspaceTab = navigationChoice<WorkspaceTab>(["dashboard", "daily", "payment", "ledger", "ai", "masters"]);
+const validWorkspaceTab = navigationChoice<LotteryAccountingWorkspaceTab>(["dashboard", "daily", "payment", "ledger", "ai", "masters"]);
 const validLedgerBook = navigationChoice<LedgerBookType>(["seller", "customer", "stockist", "sale", "purchase", "return", "commission", "tds", "expense", "payment", "money", "pwt", "stock"]);
 const validLedgerPeriod = navigationChoice<LedgerPeriod>(["today", "7d", "10d", "month", "year", "custom"]);
 const validLedgerView = navigationChoice<"list" | "table">(["list", "table"]);
 
-const WORKSPACE_TABS: Array<[WorkspaceTab, string]> = [
+const WORKSPACE_TABS: Array<[LotteryAccountingWorkspaceTab, string]> = [
   ["dashboard", "Dashboard"],
   ["daily", "Daily entry"],
   ["payment", "Payment"],
@@ -237,9 +236,9 @@ function sumPartySaleQuantity(
 
 function LedgerTransactionHeader({
   includeAccount = false,
-}: {
+}: Readonly<{
   includeAccount?: boolean;
-}) {
+}>) {
   return (
     <thead className="bg-emerald-50/60 text-[7px] uppercase text-slate-500">
       <tr>
@@ -362,13 +361,10 @@ type PriorityRow = {
 };
 
 function sortPriorityRows(rows: PriorityRow[]) {
-  return rows.sort((left, right) =>
-    left.amountPaise === right.amountPaise
-      ? left.name.localeCompare(right.name)
-      : left.amountPaise > right.amountPaise
-        ? -1
-        : 1,
-  );
+  return rows.sort((left, right) => {
+    if (left.amountPaise === right.amountPaise) return left.name.localeCompare(right.name);
+    return left.amountPaise > right.amountPaise ? -1 : 1;
+  });
 }
 
 function receivablePriority(workspace: LotteryWorkspace, through: string) {
@@ -588,7 +584,7 @@ export function LotteryAccountingWorkspace({
     AccountingSellerWorkingRecord[]
   >([]);
   const [localStoreWarning, setLocalStoreWarning] = useState<string | null>(null);
-  const [tab, setTab] = useNavigationState<WorkspaceTab>(navigationScope + ":tab", "dashboard", validWorkspaceTab);
+  const [tab, setTab] = useNavigationState<LotteryAccountingWorkspaceTab>(navigationScope + ":tab", "dashboard", validWorkspaceTab);
   const dashboardToday = businessDateToday();
   const [dashboardPeriod, setDashboardPeriod] =
     useState<DashboardPeriod>("today");
@@ -668,22 +664,20 @@ export function LotteryAccountingWorkspace({
               ? "Device accounting storage could not be read. Cloud data remains available."
               : null,
           );
-          {
-            clearConfirmedSellerWorkingRows(
-              localStore,
-              scope,
-              nextWorkspace,
-              localRows.records,
-              () => {
-                if (requestId === refreshRequestRef.current) {
-                  setLocalStoreWarning(
-                    "A synced local recovery record could not be cleared yet.",
-                  );
-                }
-              },
-              !devicePrimary,
-            );
-          }
+          clearConfirmedSellerWorkingRows(
+            localStore,
+            scope,
+            nextWorkspace,
+            localRows.records,
+            () => {
+              if (requestId === refreshRequestRef.current) {
+                setLocalStoreWarning(
+                  "A synced local recovery record could not be cleared yet.",
+                );
+              }
+            },
+            !devicePrimary,
+          );
         }
         return requestId === refreshRequestRef.current;
       } catch (cause) {
@@ -739,7 +733,7 @@ export function LotteryAccountingWorkspace({
   }, [refreshWorkspace]);
 
   const selectWorkspaceTab = useCallback(
-    (nextTab: WorkspaceTab) => {
+    (nextTab: LotteryAccountingWorkspaceTab) => {
       if (nextTab === tab) return;
       const leavingDaily = tab === "daily" && nextTab !== "daily";
       setTab(nextTab);
@@ -963,7 +957,7 @@ export function LotteryAccountingWorkspace({
         ariaLabel="Accounting workspace sections"
         tabs={WORKSPACE_TABS}
         activeTab={tab}
-        onSelect={(nextTab) => void selectWorkspaceTab(nextTab)}
+        onSelect={selectWorkspaceTab}
       />
 
       {!workspace ? (
@@ -2916,14 +2910,13 @@ function LedgerBookPreview({
           </thead>
           <tbody>
             {visibleBooks.map((book) => (
-              <tr
-                key={book.id}
-                role="button"
-                tabIndex={0}
-                onClick={onOpen}
-                className="cursor-pointer border-t border-slate-100"
-              >
-                <td className="px-2 py-2 font-black">{book.name}</td>
+              <tr key={book.id} className="relative cursor-pointer border-t border-slate-100">
+                <td className="px-2 py-2 font-black">
+                  <button type="button" onClick={onOpen}
+                    className="text-left font-inherit after:absolute after:inset-0 after:content-['']">
+                    {book.name}
+                  </button>
+                </td>
                 {book.summary.slice(-3).map(([label, value]) => (
                   <td key={label} className="px-2 py-2">
                     {value}
@@ -3120,7 +3113,8 @@ function LedgerPanel({
   const selected = allSelected
     ? undefined
     : books.find((book) => book.id === accountId) || books[0];
-  const visibleBooks = allSelected ? books : selected ? [selected] : [];
+  const selectedBooks = selected ? [selected] : [];
+  const visibleBooks = allSelected ? books : selectedBooks;
   const dayBooks = useMemo(() => {
     if (!selectedDate) return [];
     const dailyBooks = buildLedgerBooks(
@@ -3135,6 +3129,46 @@ function LedgerPanel({
       ? dailyBooks.filter((book) => book.id === selected.id)
       : [];
   }, [allSelected, bookType, selected, selectedDate, subtype, workspace]);
+
+  const renderLedgerDetail = () => {
+    if (selectedTransaction) return (
+        <LedgerTransactionDetail
+          workspace={workspace}
+          organizationId={organizationId}
+          api={api}
+          context={selectedTransaction}
+          onBack={() => setSelectedTransaction(null)}
+          onRefresh={refreshWorkspace}
+          onSellerCorrection={openSellerCorrection}
+          onDeleteLocalSeller={deleteLocalSeller}
+        />
+      );
+    if (selectedDate) return (
+        <LedgerDayDetail
+          books={dayBooks}
+          date={selectedDate}
+          onBack={() => setSelectedDate(null)}
+          onOpenTransaction={setSelectedTransaction}
+        />
+      );
+    return (
+        <LedgerSelectionContent
+          workspace={workspace}
+          visibleBooks={visibleBooks}
+          selected={selected}
+          allSelected={allSelected}
+          statementOpen={statementOpen}
+          bounds={bounds}
+          view={view}
+          setView={setView}
+          setStatementOpen={setStatementOpen}
+          editParty={editParty}
+          editExpense={editExpense}
+          onOpenDate={setSelectedDate}
+          onOpenTransaction={setSelectedTransaction}
+        />
+      );
+  };
 
   return (
     <div className="space-y-3">
@@ -3207,7 +3241,7 @@ function LedgerPanel({
           </div>
           <p className="mt-2 rounded-xl border border-white bg-white/70 px-3 py-2 text-[8px] font-bold text-emerald-800">
             {ledgerBookLabel(bookType)}
-            {needsSubtype && subtypeOptions.find(([value]) => value === subtype)
+            {needsSubtype && subtypeOptions.some(([value]) => value === subtype)
               ? ` › ${subtypeOptions.find(([value]) => value === subtype)?.[1]}`
               : ""}
             {ledgerAccountPath({
@@ -3260,41 +3294,7 @@ function LedgerPanel({
         </div>
       </SectionCard>
 
-      {selectedTransaction ? (
-        <LedgerTransactionDetail
-          workspace={workspace}
-          organizationId={organizationId}
-          api={api}
-          context={selectedTransaction}
-          onBack={() => setSelectedTransaction(null)}
-          onRefresh={refreshWorkspace}
-          onSellerCorrection={openSellerCorrection}
-          onDeleteLocalSeller={deleteLocalSeller}
-        />
-      ) : selectedDate ? (
-        <LedgerDayDetail
-          books={dayBooks}
-          date={selectedDate}
-          onBack={() => setSelectedDate(null)}
-          onOpenTransaction={setSelectedTransaction}
-        />
-      ) : (
-        <LedgerSelectionContent
-          workspace={workspace}
-          visibleBooks={visibleBooks}
-          selected={selected}
-          allSelected={allSelected}
-          statementOpen={statementOpen}
-          bounds={bounds}
-          view={view}
-          setView={setView}
-          setStatementOpen={setStatementOpen}
-          editParty={editParty}
-          editExpense={editExpense}
-          onOpenDate={setSelectedDate}
-          onOpenTransaction={setSelectedTransaction}
-        />
-      )}
+      {renderLedgerDetail()}
     </div>
   );
 }
@@ -3571,14 +3571,11 @@ function buildPartyLedgerBooks(
   from: string,
   to: string,
 ): LedgerBook[] {
-  const parties = workspace.parties.filter((party) =>
-    type === "seller"
-      ? party.partyType === "SELLER"
-      : type === "stockist"
-        ? party.partyType === "STOCKIST" ||
-          party.partyType === "SERVICE_STOCKIST"
-        : party.partyType === "CUSTOMER",
-  );
+  const parties = workspace.parties.filter((party) => {
+    if (type === "seller") return party.partyType === "SELLER";
+    if (type === "stockist") return party.partyType === "STOCKIST" || party.partyType === "SERVICE_STOCKIST";
+    return party.partyType === "CUSTOMER";
+  });
   return parties.map((party) => {
     const ledger = makePartyLedgerTransactions(workspace, party, from, to);
     return {
@@ -3829,6 +3826,8 @@ function buildCommissionOrTdsLedgerBooks(
     const tax = sumBigInt(entries.map((entry) => entry.tdsPaise));
     const recordedCredit = sumBigInt(entries.filter((entry) => "source" in entry && entry.source === "DAILY")
       .map((entry) => entry.tdsPaise));
+    const commissionLabel = sellerSide ? "Seller Commission" : "Stockist Commission";
+    const tdsLabel = sellerSide ? "Seller TDS Payable" : "Stockist TDS · credit / legacy review";
     return simpleDerivedBook({
       id: `${type}-${subtype}-${party.id}`,
       type,
@@ -3836,14 +3835,7 @@ function buildCommissionOrTdsLedgerBooks(
       accountId: party.id,
       accountKind: "party",
       name: party.name,
-      typeLabel:
-        type === "commission"
-          ? sellerSide
-            ? "Seller Commission"
-            : "Stockist Commission"
-          : sellerSide
-            ? "Seller TDS Payable"
-            : "Stockist TDS · credit / legacy review",
+      typeLabel: type === "commission" ? commissionLabel : tdsLabel,
       rows: entries.map((entry) => ({
         id: entry.id,
         occurredAt: entry.occurredAt,
@@ -3987,12 +3979,9 @@ function buildPaymentLedgerBooks(
       });
     });
   }
-  const partyType =
-    subtype === "seller"
-      ? "SELLER"
-      : subtype === "customer"
-        ? "CUSTOMER"
-        : "STOCKIST";
+  let partyType = "STOCKIST";
+  if (subtype === "seller") partyType = "SELLER";
+  else if (subtype === "customer") partyType = "CUSTOMER";
   return workspace.parties
     .filter((party) =>
       subtype === "stockist"
@@ -4202,7 +4191,7 @@ function buildStockLedgerBooks(
   for (const bill of workspace.customerBills)
     if (inDateRange(bill.occurredAt, from, to)) days.add(dateKey(bill.occurredAt));
   const transactions = [...days]
-    .sort()
+    .sort((a, b) => a.localeCompare(b))
     .map((day) => {
       const purchase = workspace.stockistEntries
         .filter((entry) => dateKey(entry.occurredAt) === day)
@@ -4410,6 +4399,7 @@ function AiPanel({ workspace }: Readonly<{ workspace: LotteryWorkspace }>) {
     0n,
   );
   const commissionDifference = stockistCommission - sellerCommission;
+  const absoluteCommissionDifference = commissionDifference < 0n ? -commissionDifference : commissionDifference;
   let health = 100;
   if (receivable > 0n) health -= 8;
   if (payable > 0n) health -= 8;
@@ -4458,9 +4448,7 @@ function AiPanel({ workspace }: Readonly<{ workspace: LotteryWorkspace }>) {
             commissionDifference === 0n
               ? "Gross Seller and Stockist commission are clear."
               : `Mismatch ${formatPaise(
-                  commissionDifference < 0n
-                    ? -commissionDifference
-                    : commissionDifference,
+                  absoluteCommissionDifference,
                 )}.`
           }
         />

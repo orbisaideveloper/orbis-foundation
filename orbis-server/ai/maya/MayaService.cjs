@@ -27,7 +27,10 @@ const HOUSE_TOPICS = [
 const RULERS = ["Mars","Venus","Mercury","Moon","Sun","Mercury","Venus","Mars","Jupiter","Saturn","Saturn","Jupiter"];
 function namedChartFacts(chart, language) {
   const signs = SIGNS[language] ?? SIGNS.en;
-  const name = id => BODIES[id][language === "bn" ? 0 : language === "hi" ? 2 : 1];
+  let languageIndex = 1;
+  if (language === "bn") languageIndex = 0;
+  else if (language === "hi") languageIndex = 2;
+  const name = id => BODIES[id][languageIndex];
   const ascSign = Math.floor(chart.ascendant / 30);
   const moon = chart.planets.find(p => p.id === "Moon");
   return {
@@ -46,57 +49,80 @@ function namedChartFacts(chart, language) {
 }
 // A conservative contradiction check for explicit sign statements. This is not
 // semantic certification of arbitrary generated prose; fail closed on conflicts.
-function chartReplyConsistent(reply, chart) {
-  const aliasSign = value => Object.values(SIGNS).map(signs => signs[value]);
-  const firstSign = text => {
-    const found = [];
-    for (let i=0; i<12; i++) for (const alias of aliasSign(i)) {
-      const index = text.toLowerCase().indexOf(alias.toLowerCase());
-      if (index >= 0) found.push({index, sign:i});
-    }
-    found.sort((a,b)=>a.index-b.index);
-    return found[0];
-  };
-  const ascSign = Math.floor(chart.ascendant/30);
-  const subjects = [
-    {aliases:["লগ্ন","অ্যাসেন্ডেন্ট","আস্‌ন্ডেন্ট","আস্ন্ডেন্ট","আস্ল্যান্ডেন্ট","ascendant","लग्न","প্রথম ঘর","প্রথম ঘরে","first house","पहला भाव"], sign:ascSign},
-    ...chart.planets.map(p=>({aliases:BODIES[p.id], sign:p.sign})),
-  ];
-  const mentions=[];
-  for (const subject of subjects) for (const alias of subject.aliases) {
-    const lower=reply.toLowerCase(), needle=alias.toLowerCase();let offset=0;
-    while ((offset=lower.indexOf(needle,offset))>=0) {
-      // English matches must be complete words (Sun must not match Sunday).
-      const english=/^[a-z ]+$/i.test(alias);
-      if (!english || (!/[a-z]/i.test(lower[offset-1]??"") && !/[a-z]/i.test(lower[offset+needle.length]??"")))
-        mentions.push({start:offset,end:offset+needle.length,sign:subject.sign});
-      offset+=needle.length;
+function firstSign(text) {
+  const found = [];
+  const lower = text.toLowerCase();
+  for (let i = 0; i < 12; i++) {
+    for (const signs of Object.values(SIGNS)) {
+      const index = lower.indexOf(signs[i].toLowerCase());
+      if (index >= 0) found.push({ index, sign: i });
     }
   }
-  mentions.sort((a,b)=>a.start-b.start || b.end-a.end);
-  for (let i=0;i<mentions.length;i++) {
-    const mention=mentions[i];
-    const next=mentions.slice(i+1).find(m=>m.start>=mention.end)?.start ?? reply.length;
-    const segment=reply.slice(mention.end,Math.min(next,mention.end+100)).split(/[।.!?\n]/)[0];
-    const found=firstSign(segment);
-    if (!found) continue;
-    const prefix=segment.slice(0,found.index);
-    const suffix=segment.slice(found.index);
-    // Rulership describes a relationship, not the planet's natal location.
-    // Only skip the rulership clause; a later explicit location is still checked.
-    const clauses=segment.split(/[,;:]/u);
-    const ruling=/\b(?:rules?|ruler|rulership|governs?)\b|অধিপতি|শাসক|স্বামী|स्वामी|अधिपति/iu;
-    if (ruling.test(prefix) || ruling.test(suffix)) {
-      for (const clause of clauses) {
-        if (ruling.test(clause)) continue;
-        const location=firstSign(clause);
-        if (location && location.sign!==mention.sign) return false;
-      }
-      continue;
+  found.sort((a, b) => a.index - b.index);
+  return found[0];
+}
+
+function mentionsForAlias(lower, alias, sign) {
+  const mentions = [];
+  const needle = alias.toLowerCase();
+  const english = /^[a-z ]+$/i.test(alias);
+  let offset = 0;
+  while ((offset = lower.indexOf(needle, offset)) >= 0) {
+    // English matches must be complete words (Sun must not match Sunday).
+    const complete = !/[a-z]/i.test(lower[offset - 1] ?? "") &&
+      !/[a-z]/i.test(lower[offset + needle.length] ?? "");
+    if (!english || complete) {
+      mentions.push({ start: offset, end: offset + needle.length, sign });
     }
-    // A negated foreign sign is not a contradiction. Negating the actual sign is.
-    const negated=/\bnot\b|নয়|নয়|নেই|না(?:\s|$)|नहीं/iu.test(prefix+' '+suffix);
-    if (negated ? found.sign===mention.sign : found.sign!==mention.sign) return false;
+    offset += needle.length;
+  }
+  return mentions;
+}
+
+function chartSubjectMentions(reply, chart) {
+  const ascSign = Math.floor(chart.ascendant / 30);
+  const subjects = [
+    { aliases: ["লগ্ন","অ্যাসেন্ডেন্ট","আস্‌ন্ডেন্ট","আস্ন্ডেন্ট","আস্ল্যান্ডেন্ট","ascendant","लग्न","প্রথম ঘর","প্রথম ঘরে","first house","पहला भाव"], sign: ascSign },
+    ...chart.planets.map(p => ({ aliases: BODIES[p.id], sign: p.sign })),
+  ];
+  const lower = reply.toLowerCase();
+  const mentions = subjects.flatMap(subject =>
+    subject.aliases.flatMap(alias => mentionsForAlias(lower, alias, subject.sign)));
+  return mentions.sort((a, b) => a.start - b.start || b.end - a.end);
+}
+
+const RULERSHIP_PATTERN = /\b(?:rules?|ruler|rulership|governs?)\b|অধিপতি|শাসক|স্বামী|स्वामी|अधिपति/iu;
+function rulingClausesConsistent(segment, expectedSign) {
+  // Skip the rulership clause only; a later explicit location is still checked.
+  for (const clause of segment.split(/[,;:]/u)) {
+    if (RULERSHIP_PATTERN.test(clause)) continue;
+    const location = firstSign(clause);
+    if (location && location.sign !== expectedSign) return false;
+  }
+  return true;
+}
+
+function signSegmentConsistent(segment, expectedSign) {
+  const found = firstSign(segment);
+  if (!found) return true;
+  const prefix = segment.slice(0, found.index);
+  const suffix = segment.slice(found.index);
+  // Rulership describes a relationship, not the natal location.
+  if (RULERSHIP_PATTERN.test(prefix) || RULERSHIP_PATTERN.test(suffix)) {
+    return rulingClausesConsistent(segment, expectedSign);
+  }
+  // A negated foreign sign is not a contradiction. Negating the actual sign is.
+  const negated = /\bnot\b|নয়|নয়|নেই|না(?:\s|$)|नहीं/iu.test(prefix + ' ' + suffix);
+  return negated ? found.sign !== expectedSign : found.sign === expectedSign;
+}
+
+function chartReplyConsistent(reply, chart) {
+  const mentions = chartSubjectMentions(reply, chart);
+  for (let i = 0; i < mentions.length; i++) {
+    const mention = mentions[i];
+    const next = mentions.slice(i + 1).find(m => m.start >= mention.end)?.start ?? reply.length;
+    const segment = reply.slice(mention.end, Math.min(next, mention.end + 100)).split(/[।.!?\n]/)[0];
+    if (!signSegmentConsistent(segment, mention.sign)) return false;
   }
   return true;
 }
@@ -114,7 +140,7 @@ function baseMayaMessages(request) {
     "Dream interpretations are possibilities, not scientific certainty or predictions.",
     "Do not invent historical sources, traditions or quotations; acknowledge uncertainty.",
     "Return only valid JSON, without Markdown fences or extra keys.",
-    "Write a complete JSON object. Escape line breaks inside string values as \\n. /no_think",
+    String.raw`Write a complete JSON object. Escape line breaks inside string values as \n. /no_think`,
   ].join(" ");
   if (request.capability === "astro.interpretation") {
     const factsPolicy = [
@@ -159,6 +185,16 @@ function buildMayaMessages(request) {
   return messages;
 }
 
+// Strip exactly a complete fenced transport wrapper, in linear time.
+function unwrapJsonFence(value) {
+  if (!value.startsWith("```") || !value.endsWith("\n```")) return value;
+  const prefixLength = value.startsWith("```json") ? 7 : 3;
+  const body = value.slice(prefixLength, -4);
+  const leadingWhitespace = /^\s*/u.exec(body)[0];
+  const openingNewline = leadingWhitespace.lastIndexOf("\n");
+  return openingNewline === -1 ? value : body.slice(openingNewline + 1).trim();
+}
+
 function parseMayaResponse(capability, response, chart) {
   const content = response?.content ?? response?.message?.content;
   if (typeof content !== "string" || Buffer.byteLength(content, "utf8") > 48 * 1024) {
@@ -173,8 +209,7 @@ function parseMayaResponse(capability, response, chart) {
       if (closing < 0) throw new Error("incomplete wrapper");
       json = json.slice(closing + "</think>".length).trim();
     }
-    const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/u.exec(json);
-    if (fenced) json = fenced[1].trim();
+    json = unwrapJsonFence(json);
     const result = validateMayaResult(capability, JSON.parse(json));
     if (!result.valid) {
       logEvent("validation.rejected", { reason: "SCHEMA_INVALID" });
@@ -199,13 +234,13 @@ async function generateMayaResult(providerManager, request) {
   }
   logEvent("generation.start", { capability: request.capability });
   let response;
+  let preferredProvider;
+  if (process.env.GROQ_ENABLED === "true") preferredProvider = "Groq";
+  else if (process.env.OLLAMA_URL && process.env.OLLAMA_MODEL && process.env.OLLAMA_API_KEY) preferredProvider = "Ollama";
   try {
     response = await providerManager.generateChat(buildMayaMessages(request), {
     task: request.capability === "general.chat" ? "general-chat" : "reasoning",
-    preferredProvider: process.env.GROQ_ENABLED === "true"
-      ? "Groq"
-      : process.env.OLLAMA_URL && process.env.OLLAMA_MODEL && process.env.OLLAMA_API_KEY
-        ? "Ollama" : undefined,
+    preferredProvider,
     requirements: { capabilities: ["chat", "multilingual"] },
     timeoutMs: 25_000,
     responseFormat: "json_object",

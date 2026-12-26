@@ -589,10 +589,14 @@ describe("DailySellerEntry local-first projection", () => {
       ),
     });
     const rendered = renderEntry(localStore);
+    expect(localStore.loadSellerRows).toHaveBeenCalled();
     rendered.unmount();
     await act(async () => {
       rejectRows(new Error("late read failure"));
     });
+    expect(rendered.container).toBeEmptyDOMElement();
+    expect(localStore.stageSellerRow).not.toHaveBeenCalled();
+    expect(localStore.markSellerRowSynced).not.toHaveBeenCalled();
   });
 
   it("marks the durable row synced after the existing server save acknowledges it", async () => {

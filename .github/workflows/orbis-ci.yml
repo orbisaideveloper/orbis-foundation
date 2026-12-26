@@ -55,10 +55,35 @@ jobs:
       - name: JSCPD Duplication Guard
         run: npm run check:duplicates:ci
 
+      # The existing browser smoke suite is required for changed public UI only.
+      # This adds no extra workflow/job and avoids browser downloads for backend-only pushes.
+      - name: Detect Accounting Browser Changes
+        id: accounting-browser
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "$BASE_SHA" HEAD -- src/App.tsx src/public-accounting src/admin/dashboard/sections/AccountingPublicView.tsx src/admin/dashboard/sections/LotteryAccountingWorkspace.tsx src/admin/dashboard/sections/accountingPublicTheme.css src/admin/dashboard/sections/AccountingAppearanceSelector.tsx tests/e2e playwright.mobile.config.ts package.json package-lock.json; then
+            echo "required=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "required=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: SonarCloud Scan
+        id: sonar
         uses: SonarSource/sonarqube-scan-action@v5.0.0
         with:
           args: -Dsonar.qualitygate.wait=true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      - name: Install Browser for Changed Accounting UI
+        id: browser-install
+        if: steps.accounting-browser.outputs.required == 'true' && (success() || steps.sonar.outcome == 'failure')
+        run: npx playwright install --with-deps chromium
+
+      - name: Accounting Browser Smoke
+        if: always() && steps.browser-install.outcome == 'success'
+        run: npm run test:e2e:mobile:smoke
