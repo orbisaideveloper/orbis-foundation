@@ -34,6 +34,16 @@ jobs:
         env:
           HUSKY: 0
 
+      - name: OQE Local Preflight Parity
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          npm run quality:oqe:selftest
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            BASE_SHA=HEAD^
+          fi
+          npm run quality:oqe -- --base "$BASE_SHA"
+
       - name: Secret Guard
         run: npm run check:secrets
 

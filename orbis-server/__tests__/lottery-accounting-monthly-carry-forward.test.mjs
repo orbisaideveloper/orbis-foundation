@@ -57,6 +57,15 @@ describe("Monthly accrued expenses", () => {
     await books.service.recordExpensePayment(payment, "admin");
     expect(books.bills.map((bill) => bill.billingMonth)).toEqual(["2026-09", "2026-10"]);
     expect(books.bills.reduce((sum, bill) => sum + bill.amountPaise, 0n)).toBe(2000000n);
+    for (let index = 0; index < books.bills.length; index++) {
+      const bill = books.bills[index];
+      const common = { organizationId: "org", transactionId: bill.id, sourceId: bill.id, sourceType: "ACCOUNTING_EXPENSE_BILL",
+        amountPaise: bill.amountPaise, occurredAt: bill.occurredAt, createdByAdminId: bill.createdByAdminId };
+      expect(books.client.foundationLotteryLedgerEntry.createMany.mock.calls[index][0].data).toEqual([
+        { ...common, lineNumber: 1, accountCode: "OPERATING_EXPENSE", side: "DEBIT" },
+        { ...common, lineNumber: 2, accountCode: "EXPENSE_PAYABLE", side: "CREDIT" },
+      ]);
+    }
     expect(books.payments.reduce((sum, row) => sum + row.totalAmountPaise, 0n)).toBe(2000000n);
     await expect(books.service.recordExpensePayment({ ...payment, totalAmountPaise: "1", cashPaise: "1" }, "admin"))
       .rejects.toMatchObject({ code: "INVALID_PAYMENT" });
