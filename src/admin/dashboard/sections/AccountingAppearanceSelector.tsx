@@ -9,6 +9,12 @@ import {
   type AccountingLanguage,
 } from "./accountingI18n";
 
+const APPEARANCE_TEXT_KEYS = {
+  CLASSIC: { label: "appearance.classic.label", description: "appearance.classic.description" },
+  SIGNATURE_LIGHT: { label: "appearance.signature.label", description: "appearance.signature.description" },
+  SIGNATURE_DARK: { label: "appearance.signatureDark.label", description: "appearance.signatureDark.description" },
+} as const;
+
 export function AccountingAppearanceSelector({
   value,
   onChange,
@@ -52,21 +58,13 @@ export function AccountingAppearanceSelector({
             <span className="block text-[10px] font-black">
               {accountingText(
                 language,
-                item.value === "CLASSIC"
-                  ? "appearance.classic.label"
-                  : item.value === "SIGNATURE_LIGHT"
-                    ? "appearance.signature.label"
-                    : "appearance.signatureDark.label",
+                APPEARANCE_TEXT_KEYS[item.value].label,
               )}
             </span>
             <span className="mt-1 block text-[8px] leading-relaxed opacity-80">
               {accountingText(
                 language,
-                item.value === "CLASSIC"
-                  ? "appearance.classic.description"
-                  : item.value === "SIGNATURE_LIGHT"
-                    ? "appearance.signature.description"
-                    : "appearance.signatureDark.description",
+                APPEARANCE_TEXT_KEYS[item.value].description,
               )}
             </span>
           </button>

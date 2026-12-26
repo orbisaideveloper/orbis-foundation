@@ -24,4 +24,10 @@ function visiblePaymentRows(payments, clearances) {
     new Date(payment.updatedAt || payment.createdAt || 0) <= new Date(clearance.createdAt)));
 }
 
-module.exports = { ACCOUNTING_PAYMENT_METHODS, paymentMethodBalance, accountingMoneyBalances, visiblePaymentRows };
+function paymentOffsetAccountCode(direction) {
+  if (direction === "RECEIPT") return "PARTY_RECEIVABLE";
+  if (direction === "PAYMENT") return "PARTY_PAYABLE";
+  return "OPERATING_EXPENSE";
+}
+
+module.exports = { ACCOUNTING_PAYMENT_METHODS, paymentMethodBalance, accountingMoneyBalances, visiblePaymentRows, paymentOffsetAccountCode };

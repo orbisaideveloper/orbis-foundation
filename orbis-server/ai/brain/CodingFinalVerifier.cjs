@@ -2,8 +2,10 @@ const {
   TASKS,
 } = require("../models/ModelRegistry.cjs");
 
-const EXPLICIT_CODING_CONSTRAINT_PATTERN =
-  /(?:\b(?:must|only|exactly|throw|typeerror|invalid|non-negative|integer|validate|validation|required|requirement|constraints?)\b|অবশ্যই|শুধু|অবৈধ|ভ্যালিডেট|যাচাই|পূর্ণসংখ্যা)/iu;
+const EXPLICIT_CODING_CONSTRAINT_PATTERNS = [
+  /\b(?:must|only|exactly|throw|typeerror|invalid|non-negative|integer|validate|validation|required|requirement|constraints?)\b/iu,
+  /অবশ্যই|শুধু|অবৈধ|ভ্যালিডেট|যাচাই|পূর্ণসংখ্যা/iu,
+];
 
 const CODING_FINAL_VERIFIER_INSTRUCTION = [
   "You are ORBIS Coding Final Verifier.",
@@ -17,9 +19,7 @@ const CODING_FINAL_VERIFIER_INSTRUCTION = [
 ].join(" ");
 
 function requiresCodingConstraintReview(text) {
-  return EXPLICIT_CODING_CONSTRAINT_PATTERN.test(
-    String(text || ""),
-  );
+  return EXPLICIT_CODING_CONSTRAINT_PATTERNS.some(pattern => pattern.test(String(text || "")));
 }
 
 function stripJsonFence(content) {

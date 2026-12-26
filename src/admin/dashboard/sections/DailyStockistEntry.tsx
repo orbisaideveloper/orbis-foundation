@@ -257,6 +257,17 @@ function savableStockistRow(
   return { party, row };
 }
 
+function stockistSessionLabel(session: string) {
+  if (session === "MORNING") return "Morning";
+  if (session === "DAY") return "Day";
+  return "Evening";
+}
+
+function stockistSaveLabel(saving: boolean, saved: boolean | undefined) {
+  if (saving) return "Saving";
+  return saved ? "Saved" : "Not entered";
+}
+
 export function DailyStockistEntry({
   organizationId,
   workspace,
@@ -299,7 +310,7 @@ export function DailyStockistEntry({
   useEffect(() => {
     const next = {
       ...buildRows(workspaceRef.current, stockistsRef.current, selectedDate),
-      ...(savedRowsRef.current.get(selectedDate) || {}),
+      ...savedRowsRef.current.get(selectedDate),
     };
     const recovered = stockistsRef.current.flatMap((party) => {
       const pending = readPending(organizationId, party.id, selectedDate);
@@ -490,7 +501,7 @@ export function DailyStockistEntry({
           <div className="mt-2 grid grid-cols-3 gap-2">
             {sessions.map(({ session, sellerReturn, stockistReturn, waiting }) => (
               <div key={session} className="rounded-lg bg-white/70 p-2 text-[8px] text-orange-900">
-                <p className="font-black">{session === "MORNING" ? "Morning" : session === "DAY" ? "Day" : "Evening"}</p>
+                <p className="font-black">{stockistSessionLabel(session)}</p>
                 <p>Seller {sellerReturn.toString()}</p>
                 <p>Sent {stockistReturn.toString()}</p>
                 <p className="font-black">Left {waiting.toString()}</p>
@@ -588,7 +599,7 @@ export function DailyStockistEntry({
                     />
                   </td>
                   <td className="px-2 py-3 font-black">{formatPaise(calculation.payable)}</td>
-                  <td className="px-2 py-3 text-[8px] font-bold text-emerald-700">{saving.has(party.id) ? "Saving" : row.saved ? "Saved" : "Not entered"}</td>
+                  <td className="px-2 py-3 text-[8px] font-bold text-emerald-700">{stockistSaveLabel(saving.has(party.id), row.saved)}</td>
                 </tr>
               ))}
             </tbody>

@@ -65,4 +65,7 @@ async function syncLogs() {
   }
 }
 
-syncLogs();
+syncLogs().catch(() => {
+  console.error("Audit sync could not complete.");
+  process.exitCode = 1;
+});

@@ -20,6 +20,86 @@ function deadline(operation, timeoutMs) {
   ]).finally(() => clearTimeout(timer));
 }
 
+function routeFailure(status, code) {
+  return { failure: { status, code } };
+}
+
+function validateMayaRoute(req, reportStore) {
+  const userId = req.publicUser?.id;
+  if (typeof userId !== "string" || !userId) return routeFailure(401, "MAYA_AUTH_REQUIRED");
+  const reporting = req.path !== "/request";
+  const opt = req.get("X-Maya-Receipt");
+  if (opt !== undefined && (reporting || opt !== "v1"))
+    return routeFailure(400, "MAYA_RECEIPT_INVALID");
+  const protectedMode = reporting || opt === "v1";
+  if (protectedMode && !reportStore) return routeFailure(503, "MAYA_REPORT_UNAVAILABLE");
+  const sessionId = protectedMode && reports.liveSession(req, userId);
+  if (protectedMode && !sessionId) return routeFailure(401, "MAYA_AUTH_REQUIRED");
+  const payload = validateMayaPayload(req, reporting);
+  if (payload.failure) return payload;
+  return { userId, reporting, protectedMode, sessionId, ...payload };
+}
+
+function validateMayaPayload(req, reporting) {
+  const report = reporting && reports.parseReport(req.body, req.path === "/report/status");
+  if (reporting && !report) return routeFailure(400, "MAYA_REPORT_INVALID");
+  const validation = reporting ? { valid: true, data: report } : validateMayaRequest(req.body);
+  if (!validation.valid) {
+    let status = 400;
+    if (validation.code === "MAYA_REQUEST_TOO_LARGE") status = 413;
+    else if (validation.code === "MAYA_ASTRO_NOT_READY") status = 503;
+    return routeFailure(status, validation.code);
+  }
+  return { report, validation };
+}
+
+function admitMayaRequest({ userId, now, buckets, busyUsers, windowMs, maxUsers, maxRequests, maxConcurrent }) {
+  for (const [id, bucket] of buckets) {
+    if (bucket.resetAt <= now) buckets.delete(id);
+  }
+  const bucket = buckets.get(userId) || { count: 0, resetAt: now + windowMs };
+  if (!buckets.has(userId) && buckets.size >= maxUsers) return routeFailure(503, "MAYA_BUSY");
+  bucket.count += 1;
+  buckets.set(userId, bucket);
+  if (bucket.count > maxRequests) {
+    return {
+      ...routeFailure(429, "MAYA_RATE_LIMITED"),
+      retryAfter: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)),
+    };
+  }
+  if (busyUsers.has(userId) || busyUsers.size >= maxConcurrent) return routeFailure(429, "MAYA_BUSY");
+  busyUsers.add(userId);
+  return {};
+}
+
+function sendAdmissionFailure(res, admission) {
+  if (admission.retryAfter !== undefined) res.set("Retry-After", String(admission.retryAfter));
+  return sendFailure(res, admission.failure.status, admission.failure.code);
+}
+
+async function sendMayaReport(res, userId, report, reportStore) {
+  const receipt = await reportStore(userId, report.capability, report);
+  if (!receipt) return sendFailure(res, 404, "MAYA_REPORT_NOT_FOUND");
+  return res.json({ version: reports.version, success: true, report: receipt });
+}
+
+async function sendMayaGeneration(res, { pending, timeoutMs, protectedMode, reportStore, userId, validation }) {
+  const result = await deadline(() => pending, timeoutMs);
+  const responseId = protectedMode ? await reportStore(userId, validation.data.capability) : undefined;
+  return res.json({
+    ...(responseId ? { responseId } : {}),
+    version: MAYA_CONTRACT_VERSION, success: true,
+    capability: validation.data.capability, language: validation.data.language, result,
+  });
+}
+
+function sendMayaProcessingFailure(res, reporting, error) {
+  if (reporting && error?.code === "P0429") return sendFailure(res, 429, "MAYA_RATE_LIMITED");
+  logEvent("request.failed", { phase: currentTrace().phase, code: safeCode(error) });
+  const timedOut = error?.message === "MAYA_TIMEOUT" || error?.code === "PROVIDER_TIMEOUT" || error?.code === "MAYA_POLICY_TIMEOUT";
+  return sendFailure(res, timedOut ? 504 : 503, timedOut ? "MAYA_TIMEOUT" : "MAYA_SERVICE_UNAVAILABLE");
+}
+
 function createMayaRouter({
   authMiddleware,
   providerManager,
@@ -34,7 +114,7 @@ function createMayaRouter({
   maxConcurrent = 20,
 } = {}) {
   const router = express.Router();
-  const origins = new Set(allowedOrigins);
+  const origins = new Map(allowedOrigins.map((origin) => [origin, origin]));
   const buckets = new Map();
   const busyUsers = new Set();
   const windowMs = 60_000;
@@ -57,9 +137,9 @@ function createMayaRouter({
     res.set("Cache-Control", "no-store");
     res.set("X-Content-Type-Options", "nosniff");
     res.vary("Origin");
-    const origin = req.get("Origin");
-    if (!origin || !origins.has(origin)) return sendFailure(res, 403, "MAYA_ORIGIN_DENIED");
-    res.set("Access-Control-Allow-Origin", origin);
+    const allowedOrigin = origins.get(req.get("Origin"));
+    if (!allowedOrigin) return sendFailure(res, 403, "MAYA_ORIGIN_DENIED");
+    res.set("Access-Control-Allow-Origin", allowedOrigin);
     if (req.method === "OPTIONS") {
       res.set("Access-Control-Allow-Methods", "POST");
       res.set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Maya-Receipt");
@@ -81,41 +161,15 @@ function createMayaRouter({
     if (!req.is("application/json")) return sendFailure(res, 415, "MAYA_JSON_REQUIRED");
     return authMiddleware(req, res, next);
   }, async (req, res) => {
-    const userId = req.publicUser?.id;
-    if (typeof userId !== "string" || !userId) return sendFailure(res, 401, "MAYA_AUTH_REQUIRED");
-    const reporting = req.path !== "/request";
-    const opt = req.get("X-Maya-Receipt");
-    if (opt !== undefined && (reporting || opt !== "v1"))
-      return sendFailure(res, 400, "MAYA_RECEIPT_INVALID");
-    const protectedMode = reporting || opt === "v1";
-    if (protectedMode && !reportStore) return sendFailure(res, 503, "MAYA_REPORT_UNAVAILABLE");
-    const sessionId = protectedMode && reports.liveSession(req, userId);
-    if (protectedMode && !sessionId) return sendFailure(res, 401, "MAYA_AUTH_REQUIRED");
-    const report = reporting && reports.parseReport(req.body, req.path === "/report/status");
-    if (reporting && !report) return sendFailure(res, 400, "MAYA_REPORT_INVALID");
-    const validation = reporting ? {valid:true,data:report} : validateMayaRequest(req.body);
-    if (!validation.valid) {
-      const status = validation.code === "MAYA_REQUEST_TOO_LARGE" ? 413 : validation.code === "MAYA_ASTRO_NOT_READY" ? 503 : 400;
-      return sendFailure(res, status, validation.code);
+    const validated = validateMayaRoute(req, reportStore);
+    if (validated.failure) {
+      return sendFailure(res, validated.failure.status, validated.failure.code);
     }
-    const now = clock();
-    for (const [id, bucket] of buckets) {
-      if (bucket.resetAt <= now) buckets.delete(id);
-    }
-    const bucket = buckets.get(userId) || { count: 0, resetAt: now + windowMs };
-    if (!buckets.has(userId) && buckets.size >= maxUsers) {
-      return sendFailure(res, 503, "MAYA_BUSY");
-    }
-    bucket.count += 1;
-    buckets.set(userId, bucket);
-    if (bucket.count > maxRequests) {
-      res.set("Retry-After", String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
-      return sendFailure(res, 429, "MAYA_RATE_LIMITED");
-    }
-    if (busyUsers.has(userId) || busyUsers.size >= maxConcurrent) {
-      return sendFailure(res, 429, "MAYA_BUSY");
-    }
-    busyUsers.add(userId);
+    const { userId, reporting, protectedMode, sessionId, report, validation } = validated;
+    const admission = admitMayaRequest({
+      userId, now: clock(), buckets, busyUsers, windowMs, maxUsers, maxRequests, maxConcurrent,
+    });
+    if (admission.failure) return sendAdmissionFailure(res, admission);
     let providerStarted = false;
     try {
       logEvent("auth.accepted", { capability: validation.data.capability });
@@ -130,28 +184,15 @@ function createMayaRouter({
         return sendFailure(res, 403, "MAYA_CAPABILITY_DENIED");
       }
       logEvent("policy.allowed");
-      if (reporting) {
-        const receipt = await reportStore(userId, report.capability, report);
-        if (!receipt) return sendFailure(res, 404, "MAYA_REPORT_NOT_FOUND");
-        return res.json({version:reports.version, success:true, report:receipt});
-      }
+      if (reporting) return await sendMayaReport(res, userId, report, reportStore);
       currentTrace().phase = "provider";
       const pending = Promise.resolve().then(() => generateMayaResult(providerManager, validation.data));
       providerStarted = true;
       // Keep the slot until underlying provider work settles, even after an HTTP timeout.
       void pending.then(() => busyUsers.delete(userId), () => busyUsers.delete(userId));
-      const result = await deadline(() => pending, timeoutMs);
-      const responseId = protectedMode ? await reportStore(userId, validation.data.capability) : undefined;
-      return res.json({
-        ...(responseId ? { responseId } : {}),
-        version: MAYA_CONTRACT_VERSION, success: true,
-        capability: validation.data.capability, language: validation.data.language, result,
-      });
+      return await sendMayaGeneration(res, { pending, timeoutMs, protectedMode, reportStore, userId, validation });
     } catch (error) {
-      if (reporting && error?.code === "P0429") return sendFailure(res, 429, "MAYA_RATE_LIMITED");
-      logEvent("request.failed", { phase: currentTrace().phase, code: safeCode(error) });
-      const timedOut = error?.message === "MAYA_TIMEOUT" || error?.code === "PROVIDER_TIMEOUT" || error?.code === "MAYA_POLICY_TIMEOUT";
-      return sendFailure(res, timedOut ? 504 : 503, timedOut ? "MAYA_TIMEOUT" : "MAYA_SERVICE_UNAVAILABLE");
+      return sendMayaProcessingFailure(res, reporting, error);
     } finally {
       if (!providerStarted) busyUsers.delete(userId);
     }

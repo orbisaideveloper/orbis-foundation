@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+const PUBLIC_MENU_LABEL = "Accounting public menu";
+
 const PUBLIC_HARNESS = "/tests/e2e/accounting-public-harness.html";
 const PUBLIC_SHELL_TEST_ID = "accounting-public-shell";
 const TEST_VIEWER_NAME = "Test User";
@@ -19,7 +21,7 @@ async function openPublicHarness(page: Page) {
 async function openPublicMenu(page: Page) {
   await page.getByRole("button", { name: "Open public menu" }).click();
   await expect(
-    page.getByRole("dialog", { name: "Accounting public menu" }),
+    page.getByRole("dialog", { name: PUBLIC_MENU_LABEL }),
   ).toBeVisible();
 }
 
@@ -131,7 +133,7 @@ test("@smoke accounting public drawer exposes settings and shortcuts", async ({
   await openPublicHarness(page);
   await openPublicMenu(page);
 
-  const drawer = page.getByRole("dialog", { name: "Accounting public menu" });
+  const drawer = page.getByRole("dialog", { name: PUBLIC_MENU_LABEL });
   await expect(drawer.getByText("Party Ledger")).toBeVisible();
   await expect(drawer.getByText("Version information")).toBeVisible();
   await expect(
@@ -143,6 +145,23 @@ test("@smoke accounting public drawer exposes settings and shortcuts", async ({
 
   await drawer.getByRole("button", { name: "Ledger", exact: true }).click();
   await expect(page.getByText("Universal Ledger Hub")).toBeVisible();
+});
+
+test("@smoke native drawer keeps mobile layout and closes by scrim and keyboard", async ({ page }) => {
+  await openPublicHarness(page);
+  await openPublicMenu(page);
+  const dialog = page.getByRole("dialog", { name: PUBLIC_MENU_LABEL });
+  await expect(dialog).toHaveAttribute("open", "");
+  const bounds = await dialog.boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(bounds!.x).toBeGreaterThan(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+  await page.getByRole("button", { name: "Close public menu overlay" }).click({ position: { x: 4, y: 20 } });
+  await expect(dialog).not.toBeVisible();
+  await openPublicMenu(page);
+  await dialog.getByRole("button", { name: "Close public menu", exact: true }).focus();
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
 });
 
 test("@smoke accounting public Signature Emerald Dark fits mobile", async ({

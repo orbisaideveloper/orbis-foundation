@@ -25,8 +25,7 @@ function isLiveInformationDecision(decision) {
 
 function isTimeSensitiveEvidenceRule(record) {
   if (
-    !record ||
-    record.isActive !== true ||
+    record?.isActive !== true ||
     record.category !== "OPERATING_RULE" ||
     !Array.isArray(record.tags)
   ) {

@@ -583,8 +583,11 @@ function withStructuredRecoveryInstruction(messages) {
   ];
 }
 
-const SEMANTIC_AMBIGUITY_CUE_PATTERN =
-  /(?:\b(?:code|coding|programming|javascript|typescript|repository|repo|analysis|analyze|reasoning|debug|bug|review|test|fix|compare|trade[- ]?offs?|root cause)\b|কোড|রিপোজিটরি|বিশ্লেষণ|ডিবাগ|বাগ|রিভিউ|টেস্ট|ফিক্স)/iu;
+const SEMANTIC_AMBIGUITY_CUE_PATTERNS = [
+  /\b(?:code|coding|programming|javascript|typescript|repository|repo|debug|bug|review|test|fix)\b/iu,
+  /\b(?:analysis|analyze|reasoning|compare|trade[- ]?offs?|root cause)\b/iu,
+  /কোড|রিপোজিটরি|বিশ্লেষণ|ডিবাগ|বাগ|রিভিউ|টেস্ট|ফিক্স/iu,
+];
 
 const OBVIOUS_EXPLANATION_PATTERN =
   /(?:\b(?:explain|what is|what's|difference|how does|why does|teach|meaning|example|bujhte chai|bojhao)\b|বুঝিয়ে|বোঝাও|উদাহরণ)/iu;
@@ -605,9 +608,7 @@ function shouldUseSemanticConductor(
 
   if (
     !text ||
-    !SEMANTIC_AMBIGUITY_CUE_PATTERN.test(
-      text,
-    )
+    !SEMANTIC_AMBIGUITY_CUE_PATTERNS.some(pattern => pattern.test(text))
   ) {
     return false;
   }
@@ -1140,16 +1141,9 @@ class RepositoryAgentLoop {
     );
   }
 
-  async handleStructuredAction(
-    action,
-    response,
-    task,
-    tools,
-    iterations,
-    conversation,
-    options,
-    executionMode,
-  ) {
+  async handleStructuredAction({
+    action, response, task, tools, iterations, conversation, options, executionMode,
+  }) {
     if (
       action.action === ACTION_FINAL &&
       typeof action.answer === "string" &&
@@ -1214,16 +1208,9 @@ class RepositoryAgentLoop {
         ),
       );
 
-      conversation.push({
-        role: "assistant",
-        content: response.content,
-      });
-
       conversation.push(
-        this.toolErrorMessage(
-          AGENT_PROTOCOL_TOOL,
-          errorCode,
-        ),
+        { role: "assistant", content: response.content },
+        this.toolErrorMessage(AGENT_PROTOCOL_TOOL, errorCode),
       );
 
       return CAPABILITY_ACTION_REJECTED;
@@ -1310,16 +1297,9 @@ class RepositoryAgentLoop {
       }
 
       const structuredResponse =
-        await this.handleStructuredAction(
-          action,
-          response,
-          task,
-          tools,
-          iterations,
-          conversation,
-          options,
-          executionMode,
-        );
+        await this.handleStructuredAction({
+          action, response, task, tools, iterations, conversation, options, executionMode,
+        });
 
       if (
         structuredResponse ===

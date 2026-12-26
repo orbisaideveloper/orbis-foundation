@@ -151,79 +151,79 @@ function modelInclude() {
   };
 }
 
-function createManagedProductModelRegistry({ prisma, now = () => new Date() }) {
-  if (!prisma) throw new Error("A Prisma client is required.");
-
-  async function ensureAccountingModel(client, actorAdminId) {
-    const existing = await client.foundationManagedProductModel.findUnique({
-      where: { slug: ACCOUNTING_AI_MODEL_SLUG },
-      include: modelInclude(),
-    });
-    if (existing) {
-      const draft = existing.versions.find(
-        (version) => version.lifecycle === "DRAFT",
-      );
-      if ((draft?.definition?.schemaVersion || 0) < 2) {
-        await client.foundationManagedProductModelVersion.update({
-          where: { id: draft.id },
-          data: {
-            definition: initialAccountingDefinition(),
-            reviewStatus: "NOT_RUN",
-            reviewReport: null,
-            reviewedAt: null,
-            reviewedByAdminId: null,
-          },
-        });
-        await client.foundationManagedProductModelEvent.create({
-          data: {
-            modelId: existing.id,
-            modelVersionId: draft.id,
-            action: "MODEL_DEFINITION_UPGRADED",
-            actorAdminId,
-            metadata: {
-              fromSchemaVersion: draft.definition?.schemaVersion || 1,
-              toSchemaVersion: 2,
-            },
-          },
-        });
-        return client.foundationManagedProductModel.findUnique({
-          where: { id: existing.id },
-          include: modelInclude(),
-        });
-      }
-      return existing;
-    }
-
-    const model = await client.foundationManagedProductModel.create({
-      data: {
-        slug: ACCOUNTING_AI_MODEL_SLUG,
-        displayName: ACCOUNTING_AI_MODEL_NAME,
-        category: MODEL_CATEGORY,
-        versions: {
-          create: {
-            sequence: 1,
-            lifecycle: "DRAFT",
-            definition: initialAccountingDefinition(),
-          },
-        },
-      },
-      include: modelInclude(),
-    });
-
-    const firstVersion = model.versions.find(
+async function ensureAccountingModel(client, actorAdminId) {
+  const existing = await client.foundationManagedProductModel.findUnique({
+    where: { slug: ACCOUNTING_AI_MODEL_SLUG },
+    include: modelInclude(),
+  });
+  if (existing) {
+    const draft = existing.versions.find(
       (version) => version.lifecycle === "DRAFT",
     );
-    await client.foundationManagedProductModelEvent.create({
-      data: {
-        modelId: model.id,
-        modelVersionId: firstVersion?.id || null,
-        action: "MODEL_CREATED",
-        actorAdminId,
-        metadata: { source: "ADMIN_MODEL_REGISTRY_BOOTSTRAP" },
-      },
-    });
-    return model;
+    if ((draft?.definition?.schemaVersion || 0) < 2) {
+      await client.foundationManagedProductModelVersion.update({
+        where: { id: draft.id },
+        data: {
+          definition: initialAccountingDefinition(),
+          reviewStatus: "NOT_RUN",
+          reviewReport: null,
+          reviewedAt: null,
+          reviewedByAdminId: null,
+        },
+      });
+      await client.foundationManagedProductModelEvent.create({
+        data: {
+          modelId: existing.id,
+          modelVersionId: draft.id,
+          action: "MODEL_DEFINITION_UPGRADED",
+          actorAdminId,
+          metadata: {
+            fromSchemaVersion: draft.definition?.schemaVersion || 1,
+            toSchemaVersion: 2,
+          },
+        },
+      });
+      return client.foundationManagedProductModel.findUnique({
+        where: { id: existing.id },
+        include: modelInclude(),
+      });
+    }
+    return existing;
   }
+
+  const model = await client.foundationManagedProductModel.create({
+    data: {
+      slug: ACCOUNTING_AI_MODEL_SLUG,
+      displayName: ACCOUNTING_AI_MODEL_NAME,
+      category: MODEL_CATEGORY,
+      versions: {
+        create: {
+          sequence: 1,
+          lifecycle: "DRAFT",
+          definition: initialAccountingDefinition(),
+        },
+      },
+    },
+    include: modelInclude(),
+  });
+
+  const firstVersion = model.versions.find(
+    (version) => version.lifecycle === "DRAFT",
+  );
+  await client.foundationManagedProductModelEvent.create({
+    data: {
+      modelId: model.id,
+      modelVersionId: firstVersion?.id || null,
+      action: "MODEL_CREATED",
+      actorAdminId,
+      metadata: { source: "ADMIN_MODEL_REGISTRY_BOOTSTRAP" },
+    },
+  });
+  return model;
+}
+
+function createManagedProductModelRegistry({ prisma, now = () => new Date() }) {
+  if (!prisma) throw new Error("A Prisma client is required.");
 
   async function getAccountingModel(actorAdminId) {
     const model = await prisma.$transaction((client) =>
@@ -404,12 +404,9 @@ function sendRegistryError(res, error) {
   const code = SAFE_ERROR_CODES.has(error?.code)
     ? error.code
     : "MODEL_REGISTRY_UNAVAILABLE";
-  const status =
-    code === "MODEL_NOT_FOUND"
-      ? 404
-      : code === "VERSION_REVIEW_REQUIRED"
-        ? 409
-        : 503;
+  let status = 503;
+  if (code === "MODEL_NOT_FOUND") status = 404;
+  else if (code === "VERSION_REVIEW_REQUIRED") status = 409;
   return res.status(status).json({
     success: false,
     error: { category: "admin_model_registry", code },

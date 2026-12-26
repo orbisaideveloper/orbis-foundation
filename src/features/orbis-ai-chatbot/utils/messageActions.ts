@@ -6,18 +6,21 @@
  * area fallback is attempted before reporting failure.
  */
 function copyWithTemporaryTextArea(content: string): boolean {
+  // The legacy API is only used when the modern clipboard is unavailable or denied.
+  // Old Android WebViews still require it; do not silently drop this fallback.
+  let textArea: HTMLTextAreaElement | undefined;
   try {
-    const textArea = document.createElement("textarea");
+    textArea = document.createElement("textarea");
     textArea.value = content;
     textArea.setAttribute("readonly", "");
     textArea.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
     document.body.appendChild(textArea);
     textArea.select();
-    const copied = document.execCommand("copy");
-    textArea.remove();
-    return copied;
+    return document.execCommand("copy");
   } catch {
     return false;
+  } finally {
+    textArea?.remove();
   }
 }
 

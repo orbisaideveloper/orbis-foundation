@@ -49,14 +49,14 @@ const BrainDecisionSchema = BrainDecisionTraceSchema.extend({
   .superRefine((decision, context) => {
     if (decision.route === "web-search" && !decision.evidenceRequired) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["evidenceRequired"],
         message: "Web search decisions must require evidence",
       });
     }
     if (decision.route !== "web-search" && decision.evidenceRequired) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["evidenceRequired"],
         message: "Only web search decisions require web evidence",
       });

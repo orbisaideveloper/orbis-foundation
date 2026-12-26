@@ -9,9 +9,10 @@ function projectRecurringExpenseBills(profiles, bills, throughDay, voidedMonths 
         BigInt(profile.usualAmountPaise || 0) <= 0n) continue;
     const startsOn = businessDateKey(profile.recurringStartsAt);
     if (startsOn > throughDay) continue;
-    const cursor = new Date(`${startsOn.slice(0, 7)}-01T00:00:00.000Z`);
-    const end = new Date(`${throughDay.slice(0, 7)}-01T00:00:00.000Z`);
-    while (cursor <= end) {
+    const start = new Date(`${startsOn.slice(0, 7)}-01T00:00:00.000Z`);
+    const end = new Date(`${throughDay.slice(0, 7)}-01T00:00:00.000Z`).getTime();
+    for (let time = start.getTime(); time <= end;) {
+      const cursor = new Date(time);
       const billingMonth = cursor.toISOString().slice(0, 7);
       if (!existing.has(`${profile.id}:${billingMonth}`)) {
         result.push({ profileId: profile.id, billingMonth,
@@ -22,7 +23,7 @@ function projectRecurringExpenseBills(profiles, bills, throughDay, voidedMonths 
           )),
         });
       }
-      cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+      time = cursor.setUTCMonth(cursor.getUTCMonth() + 1);
     }
   }
   return result;

@@ -107,11 +107,28 @@ function preferredRoutingFailureCode(
   );
 }
 
+const CONFIGURED_PROVIDER_ROUTING = new Map([
+  ["Groq", { reason: "configured-groq", source: "configured-provider" }],
+  ["Ollama", { reason: "maya-configured-ollama", source: "maya-configured-provider" }],
+]);
+
+function candidateAttemptMetadata(candidate) {
+  return {
+    provider: candidate.provider?.name || null,
+    providerType: candidate.provider?.type || null,
+    model: candidate.model?.modelId || candidate.provider?.model || null,
+    registryModelId: candidate.model?.id || null,
+    codename: candidate.model?.codename || null,
+    source: candidate.source,
+  };
+}
+
 class AIProviderManager {
+  activeProviderName = null;
+  lastRouting = null;
+
   constructor() {
     this.providers = new Map();
-    this.activeProviderName = null;
-    this.lastRouting = null;
     this.initializeDefaultProviders();
   }
 
@@ -149,20 +166,14 @@ class AIProviderManager {
   }
 
   buildCandidates(messages, options, active) {
-    if (options.preferredProvider === "Groq") {
-      const provider = this.providers.get("Groq");
+    const preferred = options.preferredProvider;
+    const configured = CONFIGURED_PROVIDER_ROUTING.get(preferred);
+    if (configured) {
+      const provider = this.providers.get(preferred);
       if (!provider) throw new Error("PROVIDER_UNAVAILABLE");
       return {
-        selection: { task: options.task, reason: "configured-groq" },
-        candidates: [{ provider, model: null, source: "configured-provider" }],
-      };
-    }
-    if (options.preferredProvider === "Ollama") {
-      const provider = this.providers.get("Ollama");
-      if (!provider) throw new Error("PROVIDER_UNAVAILABLE");
-      return {
-        selection: { task: options.task, reason: "maya-configured-ollama" },
-        candidates: [{ provider, model: null, source: "maya-configured-provider" }],
+        selection: { task: options.task, reason: configured.reason },
+        candidates: [{ provider, model: null, source: configured.source }],
       };
     }
     const selection = modelRouter.select(messages, {
@@ -389,153 +400,53 @@ class AIProviderManager {
     throw normalized;
   }
 
-  async generateChat(messages, options = {}) {
-    const active =
-      this.getActiveProvider();
-
-    const {
-      selection,
-      candidates,
-    } = this.buildCandidates(
-      messages,
-      options,
-      active,
-    );
-
-    const attempts = [];
-    let lastCode =
-      "PROVIDER_UNAVAILABLE";
-
-    for (
-      let candidateIndex = 0;
-      candidateIndex < candidates.length;
-      candidateIndex += 1
-    ) {
-      const candidate =
-        candidates[candidateIndex];
-
-      const requestOptions =
-        this.buildRequestOptions(
-          candidate,
-          options,
-        );
-
-      const attemptBase = {
-        provider:
-          candidate.provider?.name ||
-          null,
-        providerType:
-          candidate.provider?.type ||
-          null,
-        model:
-          candidate.model?.modelId ||
-          candidate.provider?.model ||
-          null,
-        registryModelId:
-          candidate.model?.id ||
-          null,
-        codename:
-          candidate.model?.codename ||
-          null,
-        source: candidate.source,
-      };
-
-      const mayRetryFirstHfCandidate =
-        candidateIndex === 0 &&
-        candidate.provider?.name ===
-          HF_PROVIDER_NAME;
-
-      const maximumAttempts =
-        mayRetryFirstHfCandidate
-          ? 2
-          : 1;
-
-      for (
-        let attemptIndex = 0;
-        attemptIndex < maximumAttempts;
-        attemptIndex += 1
-      ) {
-        const startedAt =
-          Date.now();
-
-        try {
-          const response =
-            await candidate.provider
-              .generateChat(
-                messages,
-                requestOptions,
-              );
-
-          this.validateProviderResponse(
-            response,
-            options.validateResponse,
-          );
-
-          return this.completeSuccessfulRouting({
-            selection,
-            candidate,
-            response,
-            attempts,
-            attemptBase,
-            startedAt,
-          });
-        } catch (error) {
-          lastCode =
-            error?.code ||
-            "PROVIDER_UNAVAILABLE";
-
-          attempts.push({
-            ...attemptBase,
-            status: "failed",
-            durationMs:
-              Math.max(
-                0,
-                Date.now() -
-                  startedAt,
-              ),
-            errorCode:
-              lastCode,
-          });
-
-          if (
-            lastCode ===
-            "PROVIDER_AUTH_FAILED"
-          ) {
-            this.throwRoutingFailure(
-              selection,
-              attempts,
-              lastCode,
-            );
-          }
-
-          const retryAllowed =
-            attemptIndex === 0 &&
-            mayRetryFirstHfCandidate &&
-            isTransientProviderFailureCode(
-              lastCode,
-            );
-
-          if (!retryAllowed) {
-            break;
-          }
-
-          await waitForRetry(
-            transientRetryDelayMs(
-              lastCode,
-            ),
-          );
+  async tryChatCandidate({ candidate, candidateIndex, messages, options, selection, attempts }) {
+    const requestOptions = this.buildRequestOptions(candidate, options);
+    const attemptBase = candidateAttemptMetadata(candidate);
+    const mayRetryFirstHfCandidate = candidateIndex === 0 &&
+      candidate.provider?.name === HF_PROVIDER_NAME;
+    const maximumAttempts = mayRetryFirstHfCandidate ? 2 : 1;
+    let lastCode = "PROVIDER_UNAVAILABLE";
+    for (let attemptIndex = 0; attemptIndex < maximumAttempts; attemptIndex += 1) {
+      const startedAt = Date.now();
+      try {
+        const response = await candidate.provider.generateChat(messages, requestOptions);
+        this.validateProviderResponse(response, options.validateResponse);
+        return {
+          success: true,
+          value: this.completeSuccessfulRouting({ selection, candidate, response, attempts, attemptBase, startedAt }),
+        };
+      } catch (error) {
+        lastCode = error?.code || "PROVIDER_UNAVAILABLE";
+        attempts.push({
+          ...attemptBase,
+          status: "failed",
+          durationMs: Math.max(0, Date.now() - startedAt),
+          errorCode: lastCode,
+        });
+        if (lastCode === "PROVIDER_AUTH_FAILED") {
+          this.throwRoutingFailure(selection, attempts, lastCode);
         }
+        const retryAllowed = attemptIndex === 0 && mayRetryFirstHfCandidate &&
+          isTransientProviderFailureCode(lastCode);
+        if (!retryAllowed) break;
+        await waitForRetry(transientRetryDelayMs(lastCode));
       }
     }
+    return { success: false, lastCode };
+  }
 
-    this.throwRoutingFailure(
-      selection,
-      attempts,
-      preferredRoutingFailureCode(
-        attempts,
-        lastCode,
-      ),
-    );
+  async generateChat(messages, options = {}) {
+    const active = this.getActiveProvider();
+    const { selection, candidates } = this.buildCandidates(messages, options, active);
+    const attempts = [];
+    let lastCode = "PROVIDER_UNAVAILABLE";
+    for (const [candidateIndex, candidate] of candidates.entries()) {
+      const result = await this.tryChatCandidate({ candidate, candidateIndex, messages, options, selection, attempts });
+      if (result.success) return result.value;
+      lastCode = result.lastCode;
+    }
+    this.throwRoutingFailure(selection, attempts, preferredRoutingFailureCode(attempts, lastCode));
   }
 
   getStatus() {

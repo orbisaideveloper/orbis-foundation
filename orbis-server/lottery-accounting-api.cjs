@@ -80,13 +80,10 @@ function sendAccountingError(res, error) {
     code === "CORRECTION_CONFLICT" ||
     code === "CORRECTION_OPERATION_REUSED" ||
     code === "PAYMENT_HAS_SETTLEMENTS" || code === "VOID_CONFLICT" || code === "VOID_OPERATION_REUSED" || code === "TRANSACTION_ALREADY_VOIDED";
-  const status = NOT_FOUND_CODES.has(code)
-    ? 404
-    : conflictCode
-      ? 409
-      : code === "LOTTERY_ACCOUNTING_UNAVAILABLE"
-        ? 503
-        : 400;
+  let status = 400;
+  if (NOT_FOUND_CODES.has(code)) status = 404;
+  else if (conflictCode) status = 409;
+  else if (code === "LOTTERY_ACCOUNTING_UNAVAILABLE") status = 503;
   const currentVersion =
     (code === "SELLER_DRAFT_CONFLICT" || code === "CORRECTION_CONFLICT") &&
     Number.isSafeInteger(error?.currentVersion) &&
@@ -104,6 +101,20 @@ function sendAccountingError(res, error) {
   });
 }
 
+function saleAction(handler, successStatus = 200) {
+  return async (req, res) => {
+    try {
+      const result = await handler(
+        { ...req.body, saleId: req.params.saleId },
+        req.adminUser?.id,
+      );
+      return res.status(successStatus).json(result);
+    } catch (error) {
+      return sendAccountingError(res, error);
+    }
+  };
+}
+
 function createLotteryAccountingRouter({
   prisma,
   authMiddleware,
@@ -112,20 +123,6 @@ function createLotteryAccountingRouter({
   const router = express.Router();
   const service = suppliedService || createLotteryAccountingService({ prisma });
   router.use(authMiddleware);
-
-  function saleAction(handler, successStatus = 200) {
-    return async (req, res) => {
-      try {
-        const result = await handler(
-          { ...req.body, saleId: req.params.saleId },
-          req.adminUser?.id,
-        );
-        return res.status(successStatus).json(result);
-      } catch (error) {
-        return sendAccountingError(res, error);
-      }
-    };
-  }
 
   router.get("/organizations", async (_req, res) => {
     try {

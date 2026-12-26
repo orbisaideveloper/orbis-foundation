@@ -1,5 +1,5 @@
 function decimalParts(value: string): [string, string] | null {
-  const match = value.trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value.trim());
   if (!match) return null;
   return [match[1], (match[2] || "").padEnd(2, "0")];
 }

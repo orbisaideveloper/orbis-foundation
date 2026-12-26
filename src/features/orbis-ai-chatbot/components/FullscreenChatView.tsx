@@ -1216,7 +1216,7 @@ export const FullscreenChatView: React.FC<FullscreenChatViewProps> = ({
               </p>
 
               <label className="mt-3 block text-xs font-semibold">
-                Chat history range
+                {"Chat history range"}
                 <select
                   aria-label="Chat history range"
                   value={archiveRange}

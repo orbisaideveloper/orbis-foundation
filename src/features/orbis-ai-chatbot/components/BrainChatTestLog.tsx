@@ -167,7 +167,7 @@ export function BrainChatTestLog({ previewMode }: Readonly<BrainChatTestLogProps
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <label className="text-[11px] font-bold text-slate-600">
-            দিন দেখুন
+            {"দিন দেখুন"}
             <select value={selectedDay} onChange={(event) => setSelectedDay(event.target.value)} className="ml-2 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px]">
               <option value="all">সব দিন</option>
               {days.map((day) => <option key={day} value={day}>{displayDate(day)}</option>)}

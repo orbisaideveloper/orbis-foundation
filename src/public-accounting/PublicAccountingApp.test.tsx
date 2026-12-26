@@ -1,9 +1,14 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom";
 
 const REQUIRE_SIGN_IN_LABEL = "Require sign-in when app reopens";
+
+const FIRST_NAME_LABEL = "First name";
+const CONFIRM_PASSWORD_LABEL = "Confirm password";
+const REQUIRE_SIGN_IN_KEY = "orbis.publicAccounting.requireSignInOnOpen";
+const SESSION_UNLOCKED_KEY = "orbis.publicAccounting.sessionUnlocked";
 
 const EMAIL = "ajay@example.com";
 const PHONE = "+919999999999";
@@ -101,6 +106,7 @@ vi.mock(import("./publicAccountingApi"), async (importOriginal) => {
 });
 
 import PublicAccountingApp from "./PublicAccountingApp";
+import { PublicAccountingApiError } from "./publicAccountingApi";
 
 const session = {
   access_token: ACCESS_TOKEN,
@@ -189,10 +195,10 @@ describe("PublicAccountingApp", () => {
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: CREATE_ACCOUNT }));
 
-    expect(screen.getByLabelText("First name")).toBeVisible();
+    expect(screen.getByLabelText(FIRST_NAME_LABEL)).toBeVisible();
     expect(screen.getByLabelText("Last name")).toBeVisible();
     expect(screen.getByLabelText("Phone")).toBeVisible();
-    expect(screen.getByLabelText("Confirm password")).toBeVisible();
+    expect(screen.getByLabelText(CONFIRM_PASSWORD_LABEL)).toBeVisible();
     expect(screen.getByText(/No OTP is required/i)).toBeVisible();
   });
 
@@ -201,7 +207,7 @@ describe("PublicAccountingApp", () => {
     await screen.findByRole("heading", { name: "Sign in" });
     fireEvent.click(screen.getByRole("button", { name: CREATE_ACCOUNT }));
 
-    fireEvent.change(screen.getByLabelText("First name"), {
+    fireEvent.change(screen.getByLabelText(FIRST_NAME_LABEL), {
       target: { value: "Ajay" },
     });
     fireEvent.change(screen.getByLabelText("Last name"), {
@@ -216,7 +222,7 @@ describe("PublicAccountingApp", () => {
     fireEvent.change(screen.getByLabelText("Password"), {
       target: { value: "password123" },
     });
-    fireEvent.change(screen.getByLabelText("Confirm password"), {
+    fireEvent.change(screen.getByLabelText(CONFIRM_PASSWORD_LABEL), {
       target: { value: "password123" },
     });
     fireEvent.click(screen.getAllByRole("button", { name: CREATE_ACCOUNT })[0]);
@@ -278,7 +284,7 @@ describe("PublicAccountingApp", () => {
 
   it("locks a reopened app without destroying the persisted Supabase session", async () => {
     window.localStorage.setItem(
-      "orbis.publicAccounting.requireSignInOnOpen",
+      REQUIRE_SIGN_IN_KEY,
       "1",
     );
     authMocks.getSession.mockResolvedValue({
@@ -310,7 +316,7 @@ describe("PublicAccountingApp", () => {
 
     expect(
       window.sessionStorage.getItem(
-        "orbis.publicAccounting.sessionUnlocked",
+        SESSION_UNLOCKED_KEY,
       ),
     ).toBe("1");
 
@@ -337,12 +343,12 @@ describe("PublicAccountingApp", () => {
 
     expect(
       window.localStorage.getItem(
-        "orbis.publicAccounting.requireSignInOnOpen",
+        REQUIRE_SIGN_IN_KEY,
       ),
     ).toBe("1");
     expect(
       window.sessionStorage.getItem(
-        "orbis.publicAccounting.sessionUnlocked",
+        SESSION_UNLOCKED_KEY,
       ),
     ).toBe("1");
   });
@@ -384,5 +390,145 @@ describe("PublicAccountingApp", () => {
       phone: PHONE,
       phoneCountryCallingCode: null,
     });
+  });
+});
+
+describe("PublicAccountingApp authentication and recovery boundaries", () => {
+  it("shows invalid credentials and only loads the account once a session is verified", async () => {
+    authMocks.signInWithPassword
+      .mockResolvedValueOnce({ error: new Error("private provider failure") })
+      .mockResolvedValueOnce({ data: { session }, error: null });
+    render(<PublicAccountingApp />);
+    await screen.findByRole("heading", { name: "Sign in" });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: EMAIL } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Unable to sign in with those credentials.")).toBeVisible();
+    expect(apiMocks.getPublicAccount).not.toHaveBeenCalled();
+    expect(screen.queryByText("private provider failure")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByTestId(REAL_PUBLIC_WORKSPACE)).toBeVisible();
+  });
+
+  it.each(["returned", "rejected"])("handles a %s session restoration failure", async method => {
+    if (method === "returned") authMocks.getSession.mockResolvedValue({ error: new Error("private error") });
+    else authMocks.getSession.mockRejectedValue(new Error("private error"));
+    render(<PublicAccountingApp />);
+    expect(await screen.findByText("Unable to restore your session. Please try again.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    expect(apiMocks.getPublicAccount).not.toHaveBeenCalled();
+  });
+
+  it("requires missing account metadata, preserves the authenticated email and supports a successful retry", async () => {
+    const missingProfile = { ...session, user: { ...session.user, user_metadata: {} } };
+    authMocks.getSession.mockResolvedValue({ data: { session: missingProfile }, error: null });
+    apiMocks.getPublicAccount.mockResolvedValueOnce(null).mockResolvedValueOnce(account);
+    apiMocks.ensurePublicAccount.mockRejectedValueOnce(new Error("unavailable")).mockResolvedValueOnce({ account, organization });
+    render(<PublicAccountingApp />);
+    expect(await screen.findByRole("heading", { name: "Complete your Accounting profile" })).toBeVisible();
+    expect(screen.getByLabelText("Email")).toHaveAttribute("readonly");
+    expect(screen.getByLabelText("Email")).toHaveValue(EMAIL);
+    expect(apiMocks.ensurePublicAccount).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(FIRST_NAME_LABEL), { target: { value: "Ajay" } });
+    fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Saha" } });
+    fireEvent.change(screen.getByLabelText("Phone"), { target: { value: PHONE } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Unable to load your Accounting account right now.")).toBeVisible();
+    expect(screen.queryByTestId(REAL_PUBLIC_WORKSPACE)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByTestId(REAL_PUBLIC_WORKSPACE)).toBeVisible();
+    expect(apiMocks.ensurePublicAccount).toHaveBeenLastCalledWith(ACCESS_TOKEN, { firstName: "Ajay", lastName: "Saha", email: EMAIL, phone: PHONE });
+  });
+
+  it("does not render a stale workspace on a portal failure and retries without signing out", async () => {
+    authMocks.getSession.mockResolvedValue({ data: { session }, error: null });
+    apiMocks.getPublishedAccountingModel.mockRejectedValueOnce(new Error("private service details"));
+    render(<PublicAccountingApp />);
+    expect(await screen.findByRole("heading", { name: "Accounting unavailable" })).toBeVisible();
+    expect(screen.queryByTestId(REAL_PUBLIC_WORKSPACE)).not.toBeInTheDocument();
+    expect(screen.queryByText("private service details")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId(REAL_PUBLIC_WORKSPACE)).toBeVisible();
+    expect(authMocks.signOut).not.toHaveBeenCalled();
+  });
+
+  it("does not unlock or load data after a wrong password, and can safely sign out", async () => {
+    window.localStorage.setItem(REQUIRE_SIGN_IN_KEY, "1");
+    authMocks.getSession.mockResolvedValue({ data: { session }, error: null });
+    authMocks.signInWithPassword.mockResolvedValue({ error: new Error("wrong") });
+    render(<PublicAccountingApp />);
+    await screen.findByRole("heading", { name: "Unlock Accounting" });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    expect(await screen.findByText("Unable to unlock with that password.")).toBeVisible();
+    expect(apiMocks.getPublicAccount).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(SESSION_UNLOCKED_KEY)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(authMocks.signOut).toHaveBeenCalledOnce();
+  });
+
+  it("shows an unpublished account summary instead of granting access to an absent model", async () => {
+    authMocks.getSession.mockResolvedValue({ data: { session }, error: null });
+    apiMocks.getPublishedAccountingModel.mockResolvedValue(null);
+    apiMocks.getPublicOrganizations.mockResolvedValue([]);
+    render(<PublicAccountingApp />);
+    expect(await screen.findByText("Accounting is not published for public use yet.")).toBeVisible();
+    expect(screen.getByText("Not available yet")).toBeVisible();
+    expect(screen.queryByTestId(REAL_PUBLIC_WORKSPACE)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(authMocks.signOut).toHaveBeenCalledOnce();
+  });
+});
+
+describe("PublicAccountingApp defensive authentication errors", () => {
+  it.each([
+    [401, "SESSION_EXPIRED", "Your session expired. Please sign in again."],
+    [503, "ACCOUNTING_MODEL_UNAVAILABLE", "The published Accounting model is temporarily unavailable."],
+    [503, "FOUNDATION_ACCOUNT_UNAVAILABLE", "Your Accounting account could not be prepared."],
+  ] as const)("classifies a %s %s response without showing customer data", async (status, code, message) => {
+    authMocks.getSession.mockResolvedValue({ data: { session }, error: null });
+    apiMocks.getPublicAccount.mockRejectedValue(new PublicAccountingApiError(status, code));
+    render(<PublicAccountingApp />);
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByTestId(REAL_PUBLIC_WORKSPACE)).not.toBeInTheDocument();
+  });
+
+  it("blocks programmatic invalid sign-up submission before sending credentials and handles a rejected signup", async () => {
+    authMocks.signUp.mockResolvedValueOnce({ error: new Error("private") })
+      .mockResolvedValueOnce({ data: { session }, error: null });
+    render(<PublicAccountingApp />);
+    await screen.findByRole("heading", { name: "Sign in" });
+    fireEvent.submit(screen.getByLabelText("Email").closest("form")!);
+    expect(await screen.findByText("Email and password are required.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: CREATE_ACCOUNT }));
+    const formElement = screen.getByLabelText("Email").closest("form")!;
+    const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    change("Email", EMAIL); change("Password", "short"); change(CONFIRM_PASSWORD_LABEL, "wrong");
+    fireEvent.submit(formElement);
+    expect(await screen.findByText("First name, last name and phone are required.")).toBeVisible();
+    change(FIRST_NAME_LABEL, "Ajay"); change("Last name", "Saha"); change("Phone", PHONE);
+    fireEvent.submit(formElement);
+    expect(await screen.findByText("Passwords do not match.")).toBeVisible();
+    change(CONFIRM_PASSWORD_LABEL, "short");
+    fireEvent.submit(formElement);
+    expect(await screen.findByText("Use a password with at least 8 characters.")).toBeVisible();
+    expect(authMocks.signUp).not.toHaveBeenCalled();
+    change("Password", "password123"); change(CONFIRM_PASSWORD_LABEL, "password123");
+    fireEvent.submit(formElement);
+    expect(await screen.findByText("Unable to create the account. Check the details and try again.")).toBeVisible();
+    fireEvent.submit(formElement);
+    expect(await screen.findByTestId(REAL_PUBLIC_WORKSPACE)).toBeVisible();
+    expect(authMocks.signUp).toHaveBeenCalledTimes(2);
+  });
+
+  it("reacts to authenticated sign-out after session restoration", async () => {
+    authMocks.getSession.mockResolvedValue({ data: { session }, error: null });
+    render(<PublicAccountingApp />);
+    expect(await screen.findByTestId(REAL_PUBLIC_WORKSPACE)).toBeVisible();
+    const onAuth = authMocks.onAuthStateChange.mock.calls[0][0];
+    await act(async () => { onAuth("SIGNED_OUT", null); });
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+    expect(screen.queryByTestId(REAL_PUBLIC_WORKSPACE)).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,10 @@
 .orbis-accounting-public-shell {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-family: ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, "Noto Sans", sans-serif, "Apple Color Emoji",
+    "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   overflow: clip;
   border: 1px solid rgba(16, 185, 129, 0.16);
   border-radius: 30px;
@@ -138,7 +144,7 @@
   [aria-label="Accounting workspace sections"]
   button[class*="bg-emerald-600"] {
   border-color: transparent !important;
-  background: linear-gradient(135deg, #0f8a67, #0f6e78) !important;
+  background: linear-gradient(135deg, #0f805f, #0f6e78) !important;
   color: white !important;
   box-shadow: 0 10px 22px rgba(15, 118, 110, 0.2);
 }
@@ -464,10 +470,23 @@
   backdrop-filter: blur(4px);
 }
 
+.orbis-public-drawer-scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: transparent;
+}
+
 .orbis-public-drawer {
   position: absolute;
   top: 0;
   right: 0;
+  left: auto;
+  margin: 0;
+  border: 0;
+  max-width: none;
+  max-height: none;
+  color: inherit;
   width: min(88vw, 360px);
   height: 100%;
   overflow-y: auto;
@@ -684,11 +703,6 @@
 }
 
 /* ORBIS Public Accounting — Dark HD money surfaces (mobile-first, visual only). */
-.orbis-accounting-public-shell {
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-
 .orbis-public-money-panel {
   position: relative;
   isolation: isolate;
@@ -794,14 +808,6 @@
     font-size: 14px;
     line-height: 1.05;
   }
-}
-
-/* Tailwind v4 accounting visual compatibility */
-.orbis-accounting-public-shell {
-  font-family: ui-sans-serif, system-ui, -apple-system,
-    BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
-    Arial, "Noto Sans", sans-serif, "Apple Color Emoji",
-    "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 
 @media (max-width: 640px) {

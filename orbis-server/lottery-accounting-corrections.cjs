@@ -1,6 +1,6 @@
 "use strict";
 
-const { paymentMethodBalance, visiblePaymentRows } = require("./accounting-money-balances.cjs");
+const { paymentMethodBalance, visiblePaymentRows, paymentOffsetAccountCode } = require("./accounting-money-balances.cjs");
 const { businessDateKey, businessDayRange } = require("./accounting-business-date.cjs");
 
 const { createHash, randomUUID } = require("node:crypto");
@@ -76,7 +76,7 @@ function canonical(value) {
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.keys(value)
-        .sort()
+        .sort((a, b) => (a < b ? -1 : Number(a > b)))
         .map((key) => [key, canonical(value[key])]),
     );
   }
@@ -153,7 +153,7 @@ function projectAccountingRows(rows, corrections, type, { includeVoided = false 
     }
     return {
       ...row,
-      ...(correction.replacement || {}),
+      ...correction.replacement,
       updatedAt: correction.createdAt,
       correctionVersion: correction.version,
       correctionId: correction.id,
@@ -164,7 +164,7 @@ function projectAccountingRows(rows, corrections, type, { includeVoided = false 
 
 function effectiveSnapshot(original, correction) {
   return correction
-    ? { ...original, ...(correction.replacement || {}) }
+    ? { ...original, ...correction.replacement }
     : { ...original };
 }
 
@@ -187,12 +187,7 @@ function paymentLedgerShape(row) {
   return [
     ...methodEntries,
     {
-      accountCode:
-        direction === "RECEIPT"
-          ? "PARTY_RECEIVABLE"
-          : direction === "PAYMENT"
-            ? "PARTY_PAYABLE"
-            : "OPERATING_EXPENSE",
+      accountCode: paymentOffsetAccountCode(direction),
       side: offsetSide,
       amountPaise: BigInt(row.totalAmountPaise),
     },

@@ -50,3 +50,13 @@ describe("Accounting Party email/phone matching keys", () => {
     });
   });
 });
+
+describe("Party email normalization boundary", () => {
+  const { normalizePartyEmail } = require("../accounting-party-contact.cjs");
+  it.each(["a@b.c", " USER@EXAMPLE.COM ", "a@..b", "a@b..c"])("preserves supported legacy address syntax: %s", value => {
+    expect(normalizePartyEmail(value)).toBe(value.trim().toLowerCase());
+  });
+  it.each(["a@b", "a@.b", "a@b.", "@b.c", "a@@b.c", "a b@c.d", "a@b. c", "a@" + "x".repeat(253)])("rejects invalid or oversized addresses: %s", value => {
+    expect(normalizePartyEmail(value)).toBeNull();
+  });
+});

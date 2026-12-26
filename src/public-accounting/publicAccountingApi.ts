@@ -258,7 +258,8 @@ export function createPublicLotteryAccountingClient(
       await postPublic(accessToken, "/parties", payload);
     },
     async updatePartyProfile(payload) {
-      const partyId = String(payload.partyId || "");
+      const partyId = payload.partyId;
+      if (typeof partyId !== "string" || !partyId.trim()) throw new Error("INVALID_PARTY_ID");
       await patchPublic(
         accessToken,
         `/parties/${encodeURIComponent(partyId)}/profile`,

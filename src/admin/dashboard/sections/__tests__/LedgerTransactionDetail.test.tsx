@@ -115,6 +115,27 @@ describe("LedgerTransactionDetail", () => {
     );
   });
 
+  it("does not stringify malformed ledger amounts or submit invented zero values", async () => {
+    const client = api();
+    const workspace = {
+      ...baseWorkspace,
+      customerBills: [{ ...baseWorkspace.customerBills[0], amountPaise: {}, quantity: {}, unitRatePaise: {} }],
+    } as unknown as LotteryWorkspace;
+    render(
+      <LedgerTransactionDetail workspace={workspace} organizationId="org-1" api={client}
+        context={context("customer-customer-1", "customer")} onBack={vi.fn()}
+        onRefresh={vi.fn().mockResolvedValue(true)} onSellerCorrection={vi.fn()} />,
+    );
+    expect(screen.getAllByText("Invalid value").length).toBeGreaterThan(0);
+    expect(screen.queryByText("[object Object]")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Correct safely" }));
+    expect(screen.getByLabelText("Correction Quantity")).toHaveValue("");
+    expect(screen.getByLabelText("Correction Unit rate")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Save correction" }));
+    expect(await screen.findByText("Enter valid whole-number quantities and valid rupee amounts.")).toBeInTheDocument();
+    expect(client.correctAccountingTransaction).not.toHaveBeenCalled();
+  });
+
   it("sends a Customer bill correction with expected version and replacement values", async () => {
     const client = api();
 

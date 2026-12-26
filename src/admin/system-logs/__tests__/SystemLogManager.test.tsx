@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import SystemLogManager from "../SystemLogManager";
 
@@ -179,6 +179,18 @@ describe("SystemLogManager", () => {
       "ORBIS Foundation Project Structure:\n\n└── src\n    ├── test.ts\n    └── old.ts\n",
     );
     expect(screen.getByText("Copied Tree")).toBeInTheDocument();
+  });
+
+  it("does not claim a failed clipboard operation copied the tree", async () => {
+    vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error("Permission denied"));
+    render(<SystemLogManager />);
+    fireEvent.click(screen.getByText(SYSTEM_LOGS));
+    fireEvent.click(screen.getByText(SOURCE_EXPLORER));
+    const button = await screen.findByText("Copy Tree");
+    await act(async () => { fireEvent.click(button); });
+    expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Copied Tree")).not.toBeInTheDocument();
+    expect(screen.getByText("Copy Tree")).toBeInTheDocument();
   });
 
   it("opens a file and loads source code", async () => {

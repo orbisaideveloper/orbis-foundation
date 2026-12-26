@@ -34,29 +34,23 @@ it("rejects malformed Bengali rule identities, status, fields and variants", () 
 it("exports approved examples privately and refuses missing or existing output paths", () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "orbis-bengali-export-"));
   const target = path.join(directory, "approved.jsonl");
-  const originalArgs = process.argv;
-  const moduleId = require.resolve(EXPORT_SCRIPT);
-  const originalModule = require.cache[moduleId];
+  const { exportTraining } = require(EXPORT_SCRIPT);
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
-  const execute = argument => {
-    delete require.cache[moduleId];
-    process.argv = argument ? ["node", moduleId, argument] : ["node", moduleId];
-    return require(EXPORT_SCRIPT);
-  };
+  const execute = argument => exportTraining(argument, directory);
   try {
     expect(() => execute()).toThrow("Provide a new output filename");
-    execute(target);
+    for (const name of ["../escape.jsonl", target, "subdir/file.jsonl", "not-json.txt", "a\\b.jsonl"]) {
+      expect(() => execute(name)).toThrow("paths are not allowed");
+    }
+    execute("approved.jsonl");
     const content = fs.readFileSync(target, "utf8");
     expect(content.endsWith("\n")).toBe(true);
     expect(content.trim().split("\n").map(row => JSON.parse(row))).toEqual(bank.trainingRows());
     expect(fs.statSync(target).mode & 0o777).toBe(0o600);
     expect(log).toHaveBeenCalledWith("Approved Bengali examples exported; training has not run.");
-    expect(() => execute(target)).toThrow("existing files are preserved");
+    expect(() => execute("approved.jsonl")).toThrow("existing files are preserved");
     expect(fs.readFileSync(target, "utf8")).toBe(content);
   } finally {
-    process.argv = originalArgs;
-    delete require.cache[moduleId];
-    if (originalModule) require.cache[moduleId] = originalModule;
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });

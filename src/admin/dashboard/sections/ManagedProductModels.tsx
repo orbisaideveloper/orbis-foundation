@@ -304,8 +304,7 @@ export function ManagedProductModels({
     const currentVersion = model?.currentVersion;
     if (
       !model ||
-      !currentVersion ||
-      currentVersion.reviewStatus !== "PASSED" ||
+      currentVersion?.reviewStatus !== "PASSED" ||
       workingAction
     )
       return;
@@ -708,6 +707,9 @@ function VersionsPanel({
 }>) {
   const canPublish = model.currentVersion?.reviewStatus === "PASSED";
   const updatingLive = Boolean(model.publishedVersion);
+  const publishLabel = updatingLive
+    ? `Update Public App to ${versionLabel(model.currentVersion?.sequence)}`
+    : `Publish ${versionLabel(model.currentVersion?.sequence)} to Public`;
   return (
     <WorkspacePanel title="Public release versions">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -749,11 +751,7 @@ function VersionsPanel({
         disabled={!canPublish || isPublishing}
         className="mt-4 rounded-xl bg-emerald-600 px-4 py-2.5 text-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
       >
-        {isPublishing
-          ? "Publishing…"
-          : updatingLive
-            ? `Update Public App to ${versionLabel(model.currentVersion?.sequence)}`
-            : `Publish ${versionLabel(model.currentVersion?.sequence)} to Public`}
+        {isPublishing ? "Publishing…" : publishLabel}
       </button>
       {!canPublish && (
         <p className="mt-2 text-[9px] text-orange-700">

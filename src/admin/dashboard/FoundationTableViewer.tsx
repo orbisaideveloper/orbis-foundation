@@ -181,6 +181,90 @@ export function FoundationTableViewerRow({
     }
   };
 
+  const renderTableBody = () => {
+    if (selected) return (
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void copy("record")}
+                    className="min-h-[40px] rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-[10px] font-bold text-emerald-700"
+                  >
+                    <Copy className="mr-1 inline h-3.5 w-3.5" />
+                    {copied === "record" ? "Copied record" : "Copy record"}
+                  </button>
+                  {content !== null && (
+                    <button
+                      type="button"
+                      onClick={() => void copy("content")}
+                      className="min-h-[40px] rounded-xl border border-orange-100 bg-orange-50 px-3 py-2 text-[10px] font-bold text-orange-700"
+                    >
+                      <Copy className="mr-1 inline h-3.5 w-3.5" />
+                      {copied === "content" ? "Copied content" : "Copy content"}
+                    </button>
+                  )}
+                </div>
+                <pre className="overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-2xl border border-emerald-100 bg-white p-3 text-[10px]">
+                  {JSON.stringify(metadata, null, 2)}
+                </pre>
+                {content !== null && (
+                  <pre className="overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-2xl bg-slate-950 p-3 text-[10px] text-slate-100">
+                    {content}
+                  </pre>
+                )}
+              </div>
+            );
+    if (loading) return (
+              <div className="flex min-h-[180px] items-center justify-center gap-2 text-xs text-slate-500">
+                <LoaderCircle className="h-4 w-4 animate-spin" /> Loading…
+              </div>
+            );
+    return (
+              <>
+                <section className="overflow-hidden rounded-2xl border border-emerald-100 bg-white">
+                  {rows.map((row) => (
+                    <button
+                      key={String(row.id)}
+                      type="button"
+                      onClick={() => void openRecord(row.id)}
+                      className="flex min-h-[62px] w-full items-center justify-between gap-3 border-b border-emerald-50 px-3 py-3 text-left last:border-b-0"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-[11px] font-black">{titleFor(row)}</span>
+                        <span className="mt-1 block text-[8px] text-slate-400">{timeFor(row)}</span>
+                      </span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-emerald-600" />
+                    </button>
+                  ))}
+                  {!rows.length && (
+                    <p className="px-3 py-6 text-center text-xs text-slate-400">No stored rows.</p>
+                  )}
+                </section>
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={offset === 0}
+                    onClick={() => void loadPage(Math.max(0, offset - PAGE_SIZE))}
+                    className="min-h-[40px] rounded-xl border border-emerald-100 bg-white px-3 text-[10px] font-bold disabled:opacity-40"
+                  >
+                    <ChevronLeft className="mr-1 inline h-3.5 w-3.5" /> Previous
+                  </button>
+                  <span className="text-[9px] text-slate-400">
+                    {rows.length ? `${offset + 1}–${offset + rows.length}` : "0"}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!hasMore}
+                    onClick={() => void loadPage(offset + PAGE_SIZE)}
+                    className="min-h-[40px] rounded-xl border border-emerald-100 bg-white px-3 text-[10px] font-bold disabled:opacity-40"
+                  >
+                    Next <ChevronRight className="ml-1 inline h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </>
+            );
+  };
+
   return (
     <>
       <button
@@ -249,85 +333,7 @@ export function FoundationTableViewerRow({
               </output>
             )}
 
-            {selected ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void copy("record")}
-                    className="min-h-[40px] rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-[10px] font-bold text-emerald-700"
-                  >
-                    <Copy className="mr-1 inline h-3.5 w-3.5" />
-                    {copied === "record" ? "Copied record" : "Copy record"}
-                  </button>
-                  {content !== null && (
-                    <button
-                      type="button"
-                      onClick={() => void copy("content")}
-                      className="min-h-[40px] rounded-xl border border-orange-100 bg-orange-50 px-3 py-2 text-[10px] font-bold text-orange-700"
-                    >
-                      <Copy className="mr-1 inline h-3.5 w-3.5" />
-                      {copied === "content" ? "Copied content" : "Copy content"}
-                    </button>
-                  )}
-                </div>
-                <pre className="overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-2xl border border-emerald-100 bg-white p-3 text-[10px]">
-                  {JSON.stringify(metadata, null, 2)}
-                </pre>
-                {content !== null && (
-                  <pre className="overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-2xl bg-slate-950 p-3 text-[10px] text-slate-100">
-                    {content}
-                  </pre>
-                )}
-              </div>
-            ) : loading ? (
-              <div className="flex min-h-[180px] items-center justify-center gap-2 text-xs text-slate-500">
-                <LoaderCircle className="h-4 w-4 animate-spin" /> Loading…
-              </div>
-            ) : (
-              <>
-                <section className="overflow-hidden rounded-2xl border border-emerald-100 bg-white">
-                  {rows.map((row) => (
-                    <button
-                      key={String(row.id)}
-                      type="button"
-                      onClick={() => void openRecord(row.id)}
-                      className="flex min-h-[62px] w-full items-center justify-between gap-3 border-b border-emerald-50 px-3 py-3 text-left last:border-b-0"
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate text-[11px] font-black">{titleFor(row)}</span>
-                        <span className="mt-1 block text-[8px] text-slate-400">{timeFor(row)}</span>
-                      </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-emerald-600" />
-                    </button>
-                  ))}
-                  {!rows.length && (
-                    <p className="px-3 py-6 text-center text-xs text-slate-400">No stored rows.</p>
-                  )}
-                </section>
-                <div className="mt-3 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    disabled={offset === 0}
-                    onClick={() => void loadPage(Math.max(0, offset - PAGE_SIZE))}
-                    className="min-h-[40px] rounded-xl border border-emerald-100 bg-white px-3 text-[10px] font-bold disabled:opacity-40"
-                  >
-                    <ChevronLeft className="mr-1 inline h-3.5 w-3.5" /> Previous
-                  </button>
-                  <span className="text-[9px] text-slate-400">
-                    {rows.length ? `${offset + 1}–${offset + rows.length}` : "0"}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={!hasMore}
-                    onClick={() => void loadPage(offset + PAGE_SIZE)}
-                    className="min-h-[40px] rounded-xl border border-emerald-100 bg-white px-3 text-[10px] font-bold disabled:opacity-40"
-                  >
-                    Next <ChevronRight className="ml-1 inline h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </>
-            )}
+            {renderTableBody()}
           </main>
         </dialog>
       )}

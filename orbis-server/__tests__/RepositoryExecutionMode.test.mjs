@@ -13,6 +13,8 @@ const {
   EXECUTION_MODES,
   resolveRepositoryExecutionMode,
   stripNegatedTaskActions,
+  hasRepositoryMutationDenial,
+  hasRepositoryTarget,
 } = require(
   "../ai/brain/RepositoryExecutionMode.cjs"
 );
@@ -102,4 +104,31 @@ describe("RepositoryExecutionMode", () => {
       /\bwrite\b/iu,
     );
   });
+  it.each([
+    "Do not read or modify repository files.",
+    "NEVER delete the codebase",
+    "repo পরিবর্তন করবেন না",
+    "রিপোজিটরি লিখবেন না",
+    "ফাইল আপডেট করবে না",
+  ])("detects an explicit mutation denial without granting change: %s", text => {
+    expect(hasRepositoryMutationDenial(text)).toBe(true);
+    expect(resolveRepositoryExecutionMode(text)).not.toBe(EXECUTION_MODES.REPOSITORY_CHANGE);
+  });
+
+  it.each([
+    "src/main.cjs", "../src/main.mjs", "./src/main.cts", "@project/src/main.tsx",
+    "src/config.yml", "src/config.yaml", "src/schema.prisma", "src/query.sql",
+  ])("recognizes approved source file suffixes without a repo keyword: %s", path => {
+    expect(hasRepositoryTarget("Read " + path)).toBe(true);
+    expect(resolveRepositoryExecutionMode("Read " + path)).toBe(EXECUTION_MODES.REPOSITORY_READ);
+  });
+
+  it("keeps non-source paths and non-negated words separate", () => {
+    expect(hasRepositoryTarget("show images/photo.png")).toBe(false);
+    expect(hasRepositoryMutationDenial("modify repository")).toBe(false);
+    expect(stripNegatedTaskActions("never read or impossible")).toBe("  or impossible");
+    expect(stripNegatedTaskActions("without refactoring repository")).toBe("  repository");
+    expect(stripNegatedTaskActions("ফাইল পড়বেন না")).toBe("ফাইল  ");
+  });
+
 });

@@ -205,7 +205,7 @@ export function LearningReviewPanel({
           </button>
         </div>
         {error && <p role="alert" className="mt-3 rounded-xl border border-orange-100 bg-orange-50 p-3 text-xs text-orange-700">{error}</p>}
-        {notice && <p role="status" className="mt-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-800">{notice}</p>}
+        {notice && <output className="block mt-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-800">{notice}</output>}
       </section>
 
       {candidatePreview && selectedPattern && (

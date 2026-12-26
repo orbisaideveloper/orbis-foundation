@@ -67,7 +67,7 @@ function createFoundationPublicOrganizationService({ prisma } = {}) {
 
     return prisma.$transaction(async (client) => {
       if (typeof client.$executeRaw !== "function") {
-        throw new Error("Transaction client with $executeRaw is required.");
+        throw new TypeError("Transaction client with $executeRaw is required.");
       }
 
       await client.$executeRaw`

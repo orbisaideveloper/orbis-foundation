@@ -9,10 +9,11 @@ import {
 import path from "node:path";
 
 describe("Phase 5B verification worker sandbox", () => {
-  it("enforces the restricted worker boundary when invoked by ORBIS verification", () => {
+  it("enforces the restricted worker boundary when invoked by ORBIS verification", ({ skip }) => {
     if (
       process.env.ORBIS_VERIFY_WORKER_SANDBOX !== "1"
     ) {
+      skip("The restricted verification worker was not invoked.");
       return;
     }
 

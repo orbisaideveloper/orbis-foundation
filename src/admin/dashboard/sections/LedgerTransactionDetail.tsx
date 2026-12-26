@@ -1,3 +1,4 @@
+import { accountingOperationId } from "../../models/accountingOperationId";
 import { LedgerTransactionDelete } from "./LedgerTransactionDelete";
 import React, { useEffect, useMemo, useState } from "react";
 import type {
@@ -326,14 +327,30 @@ function findSource(
 }
 
 function operationId() {
-  const cryptoApi = globalThis.crypto as Crypto | undefined;
-  if (cryptoApi?.randomUUID) return cryptoApi.randomUUID();
-  return `corr-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return accountingOperationId();
+}
+
+function scalarText(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "number" && Number.isSafeInteger(value)) return value.toString();
+  return undefined;
+}
+
+function identifierText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function integerText(value: unknown): string | undefined {
+  const text = scalarText(value);
+  return text !== undefined && /^-?\d+$/.test(text) ? text : undefined;
 }
 
 function toInput(field: EditableField, value: unknown) {
-  if (field.mode === "INTEGER") return String(value ?? "0");
-  const paise = BigInt(String(value ?? "0"));
+  const text = integerText(value ?? "0");
+  if (text === undefined) return "";
+  if (field.mode === "INTEGER") return text;
+  const paise = BigInt(text);
   return `${paise / 100n}.${(paise % 100n).toString().padStart(2, "0")}`;
 }
 
@@ -388,24 +405,29 @@ function replacementFromValues(
   return Object.fromEntries(parsed);
 }
 
+const INVALID_DETAIL_VALUE = "Invalid value";
+
+function appendScalarDetails(lines: Array<[string, string]>, row: Record<string, unknown>) {
+  for (const [key, label] of [
+    ["reference", "Reference"], ["partyName", "Party"], ["profileName", "Expense profile"], ["direction", "Direction"],
+  ]) {
+    if (row[key]) lines.push([label, scalarText(row[key]) ?? INVALID_DETAIL_VALUE]);
+  }
+  for (const [key, label] of [
+    ["quantity", "Quantity"], ["purchaseQuantity", "Purchase"], ["totalReturnQuantity", "Total return"],
+  ]) {
+    if (row[key] !== undefined) lines.push([label, scalarText(row[key]) ?? INVALID_DETAIL_VALUE]);
+  }
+}
+
 function detailRows(source: Source, context: LedgerTransactionContext) {
   const row = source.row;
   const lines: Array<[string, string]> = [
     ["Type", source.label],
     ["Ledger", context.book.name],
-    ["Date", String(row.occurredAt || context.occurredAt)],
+    ["Date", identifierText(row.occurredAt) ?? context.occurredAt],
   ];
-  if (row.reference) lines.push(["Reference", String(row.reference)]);
-  if (row.partyName) lines.push(["Party", String(row.partyName)]);
-  if (row.profileName) lines.push(["Expense profile", String(row.profileName)]);
-  if (row.direction) lines.push(["Direction", String(row.direction)]);
-  if (row.quantity !== undefined) lines.push(["Quantity", String(row.quantity)]);
-  if (row.purchaseQuantity !== undefined) {
-    lines.push(["Purchase", String(row.purchaseQuantity)]);
-  }
-  if (row.totalReturnQuantity !== undefined) {
-    lines.push(["Total return", String(row.totalReturnQuantity)]);
-  }
+  appendScalarDetails(lines, row);
   for (const [key, label] of [
     ["amountPaise", "Amount"],
     ["totalAmountPaise", "Total"],
@@ -415,11 +437,13 @@ function detailRows(source: Source, context: LedgerTransactionContext) {
     ["tdsPaise", "TDS"],
     ["netPayablePaise", "Net payable"],
   ] as const) {
-    if (row[key] !== undefined) lines.push([label, formatPaise(String(row[key]))]);
+    if (row[key] !== undefined) {
+      const amount = integerText(row[key]);
+      lines.push([label, amount === undefined ? INVALID_DETAIL_VALUE : formatPaise(amount)]);
+    }
   }
-  lines.push(["Ledger detail", context.detail]);
-  lines.push(["Ledger balance / net", context.balance]);
-  lines.push(["Correction version", String(correctedVersion(row))]);
+  lines.push(["Ledger detail", context.detail], ["Ledger balance / net", context.balance],
+    ["Correction version", String(correctedVersion(row))]);
   return lines;
 }
 
@@ -463,8 +487,8 @@ export function LedgerTransactionDetail({
   }, [source.id, source.kind, correctedVersion(source.row)]);
 
   const sellerCorrection = async () => {
-    const partyId = String(source.row.partyId || "");
-    const occurredAt = String(source.row.occurredAt || context.occurredAt);
+    const partyId = identifierText(source.row.partyId);
+    const occurredAt = identifierText(source.row.occurredAt) ?? context.occurredAt;
     if (!partyId || !source.id) return;
     setBusy(true);
     setError(null);
@@ -521,6 +545,10 @@ export function LedgerTransactionDetail({
     }
   };
 
+  const readOnlyEntityType = source.row.source === "LEGACY" ? "LEGACY_STOCKIST_DAY" : null;
+  const deleteEntityType = source.kind === "READ_ONLY" ? readOnlyEntityType : source.kind;
+  const localPartyId = identifierText(source.row.partyId);
+  const localOccurredAt = identifierText(source.row.occurredAt);
   const fields =
     source.kind === "SELLER_SALE" || source.kind === "READ_ONLY"
       ? []
@@ -569,10 +597,10 @@ export function LedgerTransactionDetail({
 
       <LedgerTransactionDelete key={`${source.kind}:${source.id}`}
         api={api} organizationId={organizationId} entityId={source.id}
-        entityType={source.kind === "READ_ONLY" ? source.row.source === "LEGACY" ? "LEGACY_STOCKIST_DAY" : null : source.kind}
-        reference={String(source.row.reference || source.id)}
+        entityType={deleteEntityType}
+        reference={identifierText(source.row.reference) ?? source.id}
         localOnly={source.kind === "SELLER_SALE" && source.id.startsWith("local:")}
-        onDeleteLocal={onDeleteLocalSeller ? () => onDeleteLocalSeller(String(source.row.partyId), String(source.row.occurredAt)) : undefined}
+        onDeleteLocal={onDeleteLocalSeller && localPartyId && localOccurredAt ? () => onDeleteLocalSeller(localPartyId, localOccurredAt) : undefined}
         onRefresh={onRefresh} onBack={onBack}
       />
 

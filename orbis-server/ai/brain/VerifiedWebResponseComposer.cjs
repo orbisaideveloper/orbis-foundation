@@ -29,8 +29,8 @@ const BENGALI_WEB_COMPOSER_INSTRUCTION = [
 ].join(" ");
 
 function sameNumericFacts(source, candidate) {
-  const left = [...numericFacts(source)].sort();
-  const right = [...numericFacts(candidate)].sort();
+  const left = [...numericFacts(source)].sort((a, b) => (a < b ? -1 : Number(a > b)));
+  const right = [...numericFacts(candidate)].sort((a, b) => (a < b ? -1 : Number(a > b)));
 
   return (
     left.length === right.length &&

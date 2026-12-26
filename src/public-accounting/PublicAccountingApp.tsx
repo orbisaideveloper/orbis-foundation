@@ -138,12 +138,12 @@ function PublishedWorkspace({
   organizations,
   model,
   onLogout,
-}: {
+}: Readonly<{
   account: FoundationPublicAccount;
   organizations: FoundationPublicOrganization[];
   model: FoundationPublishedModel | null;
   onLogout: () => void;
-}) {
+}>) {
   return (
     <main className={PAGE_CLASS}>
       <section className="mx-auto w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -210,7 +210,7 @@ function AuthForm({
   onModeChange,
   onChange,
   onSubmit,
-}: {
+}: Readonly<{
   mode: AuthMode;
   form: SignupForm;
   busy: boolean;
@@ -219,8 +219,9 @@ function AuthForm({
   onModeChange: (mode: AuthMode) => void;
   onChange: (field: keyof SignupForm, value: string) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
-}) {
+}>) {
   const creating = mode === "CREATE";
+  const submitLabel = creating ? CREATE_ACCOUNT_LABEL : SIGN_IN_LABEL;
   return (
     <main className={PAGE_CLASS}>
       <form onSubmit={onSubmit} className={CARD_CLASS}>
@@ -239,7 +240,7 @@ function AuthForm({
         {creating && (
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-medium text-slate-700">
-              First name
+              {"First name"}
               <input
                 required
                 autoComplete="given-name"
@@ -249,7 +250,7 @@ function AuthForm({
               />
             </label>
             <label className="text-sm font-medium text-slate-700">
-              Last name
+              {"Last name"}
               <input
                 required
                 autoComplete="family-name"
@@ -262,7 +263,7 @@ function AuthForm({
         )}
 
         <label className={FIELD_CLASS}>
-          Email
+          {"Email"}
           <input
             required
             type="email"
@@ -275,7 +276,7 @@ function AuthForm({
 
         {creating && (
           <label className={FIELD_CLASS}>
-            Phone
+            {"Phone"}
             <input
               required
               type="tel"
@@ -288,7 +289,7 @@ function AuthForm({
         )}
 
         <label className={FIELD_CLASS}>
-          Password
+          {"Password"}
           <input
             required
             minLength={8}
@@ -302,7 +303,7 @@ function AuthForm({
 
         {creating && (
           <label className={FIELD_CLASS}>
-            Confirm password
+            {"Confirm password"}
             <input
               required
               minLength={8}
@@ -333,11 +334,7 @@ function AuthForm({
           disabled={busy}
           className={PRIMARY_BUTTON_CLASS}
         >
-          {busy
-            ? "Please wait…"
-            : creating
-              ? CREATE_ACCOUNT_LABEL
-              : SIGN_IN_LABEL}
+          {busy ? "Please wait…" : submitLabel}
         </button>
         <button
           type="button"
@@ -358,13 +355,13 @@ function ProfileCompletion({
   error,
   onComplete,
   onLogout,
-}: {
+}: Readonly<{
   session: Session;
   busy: boolean;
   error: string | null;
   onComplete: (profile: PublicAccountProfileInput) => void;
   onLogout: () => void;
-}) {
+}>) {
   const initial = profileFromUser(session.user);
   const [firstName, setFirstName] = React.useState(
     initial?.firstName || textMetadata(session.user, "firstName"),
@@ -392,7 +389,7 @@ function ProfileCompletion({
           to create your Foundation account.
         </p>
         <label className="mt-4 block text-sm font-medium text-slate-700">
-          First name
+          {"First name"}
           <input
             required
             value={firstName}
@@ -401,7 +398,7 @@ function ProfileCompletion({
           />
         </label>
         <label className={FIELD_CLASS}>
-          Last name
+          {"Last name"}
           <input
             required
             value={lastName}
@@ -410,7 +407,7 @@ function ProfileCompletion({
           />
         </label>
         <label className={FIELD_CLASS}>
-          Email
+          {"Email"}
           <input
             readOnly
             aria-readonly="true"
@@ -419,7 +416,7 @@ function ProfileCompletion({
           />
         </label>
         <label className={FIELD_CLASS}>
-          Phone
+          {"Phone"}
           <input
             required
             type="tel"
@@ -460,13 +457,13 @@ function SessionUnlock({
   error,
   onUnlock,
   onSignOut,
-}: {
+}: Readonly<{
   email: string;
   busy: boolean;
   error: string | null;
   onUnlock: (password: string) => void;
   onSignOut: () => void;
-}) {
+}>) {
   const [password, setPassword] = React.useState("");
 
   return (
@@ -487,7 +484,7 @@ function SessionUnlock({
         </p>
 
         <label className={FIELD_CLASS}>
-          Email
+          {"Email"}
           <input
             readOnly
             aria-readonly="true"
@@ -497,7 +494,7 @@ function SessionUnlock({
         </label>
 
         <label className={FIELD_CLASS}>
-          Password
+          {"Password"}
           <input
             required
             type="password"

@@ -1,8 +1,9 @@
+import { accountingOperationId } from "../../models/accountingOperationId";
 import React, { useState } from "react";
 import type { LotteryAccountingClient, LotteryAccountingVoidEntityType, LotteryAccountingVoidPreview } from "../../models/lotteryAccountingClient";
 
 const BUTTON = "rounded-xl border px-3 py-2 text-[10px] font-bold disabled:opacity-50";
-const newOperation = () => globalThis.crypto?.randomUUID?.() || `void-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const newOperation = accountingOperationId;
 
 export function LedgerTransactionDelete({ api, organizationId, entityType, entityId, reference,
   localOnly, onDeleteLocal, onRefresh, onBack }: Readonly<{

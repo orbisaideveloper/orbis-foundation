@@ -3,8 +3,12 @@ const {
   stripNegatedTaskActions,
 } = require("../brain/RepositoryExecutionMode.cjs");
 
-const CODING_PATTERN =
-  /(?:\b(?:code|coding|patch|bug|debug|function|class|repo|repository|git|javascript|typescript|python|sql|api|test|refactor|stack trace|compile|build error)\b|কোড|বাগ|ডিবাগ|রিপো|রিপোজিটরি|ফাংশন|টেস্ট|রিফ্যাক্টর|এরর|ফিক্স)/iu;
+const CODING_PATTERNS = [
+  /\b(?:code|coding|patch|bug|debug|function|class|repo|repository|git)\b/iu,
+  /\b(?:javascript|typescript|python|sql|api|test|refactor|stack trace|compile|build error)\b/iu,
+  /কোড|বাগ|ডিবাগ|রিপো|রিপোজিটরি|ফাংশন|টেস্ট|রিফ্যাক্টর|এরর|ফিক্স/iu,
+];
+const CODING_PATTERN = new RegExp(CODING_PATTERNS.map(pattern => pattern.source).join("|"), "iu");
 
 const ENGLISH_CAPABILITY_CUE_PATTERN =
   /\b(?:(?:can|could)\s+you|are\s+you\s+(?:able|capable)|do\s+you\s+know)\b/iu;
@@ -18,8 +22,11 @@ const BENGALI_CAPABILITY_CUE_PATTERN =
 const CONCRETE_TASK_REFERENCE_PATTERN =
   /(?:\b(?:this|that|these|those|my|our|attached|following|ei|eta|amar|amader)\b|এই|এটা|এটি|ওটা|আমার|আমাদের|সংযুক্ত|নিচের)/iu;
 
-const TASK_ACTION_PATTERN =
-  /(?:\b(?:fix|debug|patch|write|create|modify|review|test|run|verify|change|update|implement|refactor)\b|ফিক্স|ডিবাগ|প্যাচ|লিখ|তৈরি|বদল|রিভিউ|টেস্ট|চালাও|ভেরিফাই|যাচাই|আপডেট|ইমপ্লিমেন্ট|রিফ্যাক্টর|সংশোধন|ঠিক\s+কর(?:ো|ে\s+দাও|ে\s+দিন))/iu;
+const TASK_ACTION_PATTERNS = [
+  /\b(?:fix|debug|patch|write|create|modify|review|test|run|verify|change|update|implement|refactor)\b/iu,
+  /ফিক্স|ডিবাগ|প্যাচ|লিখ|তৈরি|বদল|রিভিউ|টেস্ট|চালাও|ভেরিফাই|যাচাই|আপডেট|ইমপ্লিমেন্ট|রিফ্যাক্টর|সংশোধন/iu,
+  /ঠিক\s+কর(?:ো|ে\s+দাও|ে\s+দিন)/iu,
+];
 
 function isConcreteCodingTask(text) {
   const value =
@@ -28,8 +35,8 @@ function isConcreteCodingTask(text) {
     );
 
   return (
-    CODING_PATTERN.test(value) &&
-    TASK_ACTION_PATTERN.test(value)
+    CODING_PATTERNS.some(pattern => pattern.test(value)) &&
+    TASK_ACTION_PATTERNS.some(pattern => pattern.test(value))
   );
 }
 
@@ -61,15 +68,16 @@ function isCapabilityQuestion(text) {
     CONCRETE_TASK_REFERENCE_PATTERN.test(
       actionText,
     ) &&
-    TASK_ACTION_PATTERN.test(
-      actionText,
-    );
+    TASK_ACTION_PATTERNS.some(pattern => pattern.test(actionText));
 
   return !hasConcreteTask;
 }
 
-const REASONING_PATTERN =
-  /(?:\b(?:analy[sz]e|reason|compare|architecture|design|plan|audit|trade-?off|root cause|why)\b|বিশ্লেষণ|তুলনা|আর্কিটেকচার|ডিজাইন|পরিকল্পনা|অডিট|কারণ|কেন)/iu;
+const REASONING_PATTERNS = [
+  /\b(?:analy[sz]e|reason|compare|architecture|design|plan|audit|trade-?off|root cause|why)\b/iu,
+  /বিশ্লেষণ|তুলনা|আর্কিটেকচার|ডিজাইন|পরিকল্পনা|অডিট|কারণ|কেন/iu,
+];
+const REASONING_PATTERN = new RegExp(REASONING_PATTERNS.map(pattern => pattern.source).join("|"), "iu");
 
 function normalizeExplicitTask(task) {
   return Object.values(TASKS).includes(task) ? task : null;
@@ -103,7 +111,7 @@ function classifyTask(messages, explicitTask, requirements = {}) {
   }
 
   if (isConcreteCodingTask(text)) return TASKS.CODING;
-  if (REASONING_PATTERN.test(text)) return TASKS.REASONING;
+  if (REASONING_PATTERNS.some(pattern => pattern.test(text))) return TASKS.REASONING;
 
   return TASKS.GENERAL_CHAT;
 }

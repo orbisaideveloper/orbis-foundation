@@ -599,10 +599,8 @@ let defaultStore: LotteryAccountingLocalStore | null = null;
 export function getLotteryAccountingLocalStore(): LotteryAccountingLocalStore | null {
   const indexedDb = browserIndexedDb();
   if (!indexedDb) return null;
-  if (!defaultStore) {
-    defaultStore = createLotteryAccountingLocalStore(
-      createIndexedDbAccountingLocalDriver(indexedDb),
-    );
-  }
+  defaultStore ??= createLotteryAccountingLocalStore(
+    createIndexedDbAccountingLocalDriver(indexedDb),
+  );
   return defaultStore;
 }

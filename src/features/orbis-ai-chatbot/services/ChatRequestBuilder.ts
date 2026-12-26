@@ -137,7 +137,7 @@ export function prepareChatRequest(
     : null;
   const droppedInvalidPending = Boolean(pending && !pendingClarification);
 
-  if (!latest || latest.role !== "user") {
+  if (latest?.role !== "user") {
     return {
       payload: { messages: [] },
       pendingClarification,

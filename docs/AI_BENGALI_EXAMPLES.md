@@ -24,8 +24,8 @@ first version uses normalized phrase matching, not semantic embeddings; it
 adds guidance without changing Brain routing, policies, permissions or model
 weights. Unmatched questions continue through the existing path.
 
-Offline export (choose a NEW private filename):
-node orbis-server/ai/bengali/export-training.cjs OUTPUT.jsonl
+Offline export (run from the intended private output directory, using a NEW single .jsonl filename, not a path):
+node /path/to/orbis-foundation/orbis-server/ai/bengali/export-training.cjs OUTPUT.jsonl
 
 Export is a candidate training dataset, not a completed training job. Further
 review, licensing, model choice, model-specific formatting, and evaluations are

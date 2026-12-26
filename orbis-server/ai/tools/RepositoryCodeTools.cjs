@@ -42,7 +42,7 @@ function normalizedRepositoryPath(value) {
   if (
     typeof value !== "string" ||
     value.trim() === "" ||
-    value.includes("\\0") ||
+    value.includes(String.raw`\0`) ||
     value.includes("\\\\")
   ) {
     return null;
@@ -157,11 +157,16 @@ function* safeDirectoryEntries(
 }
 
 function defaultGitRunner(repositoryRoot, args) {
+  // Use the same fixed installed locations as the diagnostic tools, never caller PATH.
+  const git = ["/usr/bin/git", "/usr/local/bin/git", "/data/data/com.termux/files/usr/bin/git"]
+    .find((candidate) => fs.existsSync(candidate));
+  if (!git) throw repositoryToolError(ERR_GIT_UNAVAILABLE);
   return execFileSync(
-    "git",
-    ["--no-optional-locks", ...args],
+    git,
+    ["--no-optional-locks", "-c", "core.fsmonitor=false", ...args],
     {
       cwd: repositoryRoot,
+      env: { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
       encoding: "utf8",
       timeout: GIT_TIMEOUT_MS,
       maxBuffer: GIT_MAX_BUFFER_BYTES,
@@ -303,7 +308,7 @@ class RepositoryCodeTools {
       }
     };
 
-    for (const rootFile of [...ALLOWED_ROOT_FILES].sort()) {
+    for (const rootFile of [...ALLOWED_ROOT_FILES].sort((a, b) => (a < b ? -1 : Number(a > b)))) {
       const fullPath = path.join(this.repositoryRoot, rootFile);
 
       try {
@@ -344,7 +349,7 @@ class RepositoryCodeTools {
       }
     };
 
-    for (const root of [...ALLOWED_SOURCE_ROOTS].sort()) {
+    for (const root of [...ALLOWED_SOURCE_ROOTS].sort((a, b) => (a < b ? -1 : Number(a > b)))) {
       if (files.length >= limit) break;
 
       const rootPath = path.join(this.repositoryRoot, root);

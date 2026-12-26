@@ -60,7 +60,16 @@ export class SystemOrchestrator {
     }
   }
 
-  public async shutdown(): Promise<void> {
+  public shutdown(): Promise<void> {
+    try {
+      this.shutdownNow();
+      return Promise.resolve();
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  private shutdownNow(): void {
     if (this.currentStatus === "STOPPED") {
       return;
     }

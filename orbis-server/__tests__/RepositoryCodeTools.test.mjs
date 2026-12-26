@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
 import {
   describe,
   expect,
@@ -154,6 +155,30 @@ describe("Phase 3 RepositoryCodeTools", () => {
       ],
       hiddenChangeCount: 1,
     });
+  });
+  it("ignores caller PATH and Git configuration when reading actual Git state", () => {
+    const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "orbis-git-path-"));
+    const repository = path.join(fixture, "repo");
+    const fakeBin = path.join(fixture, "fake-bin");
+    const previousPath = process.env.PATH;
+    const previousGitDir = process.env.GIT_DIR;
+    const git = ["/usr/bin/git", "/usr/local/bin/git", "/data/data/com.termux/files/usr/bin/git"].find(file => fs.existsSync(file));
+    expect(git).toBeDefined();
+    try {
+      fs.mkdirSync(repository);
+      fs.mkdirSync(fakeBin);
+      fs.writeFileSync(path.join(fakeBin, "git"), "#!/bin/sh\nexit 99\n", { mode: 0o700 });
+      execFileSync(git, ["init", "-q", "-b", "main"], { cwd: repository });
+      execFileSync(git, ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "fixture"], { cwd: repository });
+      const expected = execFileSync(git, ["rev-parse", "HEAD"], { cwd: repository, encoding: "utf8" }).trim();
+      process.env.PATH = fakeBin;
+      process.env.GIT_DIR = path.join(fixture, "nonexistent");
+      expect(enabledTool({ repositoryRoot: repository }).getGitState()).toMatchObject({ branch: "main", head: expected, dirty: false });
+    } finally {
+      if (previousPath === undefined) delete process.env.PATH; else process.env.PATH = previousPath;
+      if (previousGitDir === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = previousGitDir;
+      fs.rmSync(fixture, { recursive: true, force: true });
+    }
   });
   it("allows only committed Prisma migration SQL and GitHub workflow config outside the normal source policy", () => {
     expect(

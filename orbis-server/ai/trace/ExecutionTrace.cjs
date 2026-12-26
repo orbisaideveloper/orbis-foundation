@@ -73,12 +73,7 @@ function selectedWorker(provider) {
 function normalizeAgentToolStep(rawStep) {
   if (!plainObject(rawStep)) return null;
 
-  const status =
-    rawStep.status === "success"
-      ? "success"
-      : rawStep.status === "rejected"
-        ? "rejected"
-        : "failed";
+  const status = ["success", "rejected"].includes(rawStep.status) ? rawStep.status : "failed";
 
   return {
     kind: "tool",
@@ -126,14 +121,15 @@ function capabilityStep(execution) {
     capabilityId: safeString(execution.capabilityId),
     requestId: safeString(execution.requestId),
     runtime: safeString(execution.runtime),
-    status: execution.approvalRequired
-      ? "approval-required"
-      : execution.success
-        ? "success"
-        : "failed",
+    status: capabilityExecutionStatus(execution),
     durationMs: safeDuration(execution.durationMs),
     errorCode: safeString(execution.errorCode),
   };
+}
+
+function capabilityExecutionStatus(execution) {
+  if (execution.approvalRequired) return "approval-required";
+  return execution.success ? "success" : "failed";
 }
 
 function finalStatus(provider, execution) {
