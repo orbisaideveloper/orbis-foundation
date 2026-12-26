@@ -1,4 +1,5 @@
 import {createRequire} from "node:module";
+import {randomBytes} from "node:crypto";
 import {expect,it,vi} from "vitest";
 import express from "express";
 import supertest from "supertest";
@@ -10,7 +11,14 @@ const userId="11111111-1111-4111-8111-111111111111";
 const sessionId="22222222-2222-4222-8222-222222222222";
 const responseId="33333333-3333-4333-8333-333333333333";
 const issuer="https://aqcwhqdzniruvoqwfsij.supabase.co";
-const env={SUPABASE_URL:issuer,MAYA_REPORTS:"enabled",MAYA_REPORT_DATABASE_URL:"postgresql://test:fixture@db.invalid/moderation"};
+// Generate an ephemeral synthetic password for the injected fake database only.
+function fixtureDbUrl(path="/moderation") {
+ const url=new URL("postgresql://db.invalid"+path);
+ url.username="test";
+ url.password=randomBytes(16).toString("hex");
+ return url.href;
+}
+const env={SUPABASE_URL:issuer,MAYA_REPORTS:"enabled",MAYA_REPORT_DATABASE_URL:fixtureDbUrl()};
 const capability="general.chat";
 const body={version:"maya.v1",capability,language:"en",input:{messages:[{role:"user",content:"fixture"}]}};
 const status={version:"maya.report.v1",capability,responseId};
@@ -105,10 +113,14 @@ it("binds the service-only session assertion and rejects legacy or mismatched ec
 });
 it("constrains database setup, minimizes intake and validates stored receipt shape",async()=>{
  for(const change of [{MAYA_REPORTS:""},{SUPABASE_URL:"wrong"},{MAYA_REPORT_DATABASE_URL:""}])expect(createReportStore({...env,...change})).toBeUndefined();
- for(const target of ["malformed","http://db","postgresql://db/path?sslmode=disable","postgresql://db/path#x","postgresql://db/path","postgresql://name@db/path","postgresql://name:fixture@db/"])
+ for(const target of ["malformed","http://db","postgresql://db/path?sslmode=disable","postgresql://db/path#x","postgresql://db/path","postgresql://name@db/path",fixtureDbUrl("/")])
   expect(createReportStore({...env,MAYA_REPORT_DATABASE_URL:target})).toBeUndefined();
  const query=vi.fn();
- class Fake {on(_event,listener){listener()} query(...args){return query(...args)}}
+ class Fake {
+  constructor(options){expect(options.ssl).toEqual({rejectUnauthorized:true});expect(options.connectionString).toBe(env.MAYA_REPORT_DATABASE_URL)}
+  on(_event,listener){listener()}
+  query(...args){return query(...args)}
+ }
  const store=createReportStore(env,Fake);
  const next=value=>query.mockResolvedValueOnce({rows:[{result:value}]});
  next(responseId);expect(await store(userId,capability)).toBe(responseId);
