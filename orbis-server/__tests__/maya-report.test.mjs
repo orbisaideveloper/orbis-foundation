@@ -122,9 +122,15 @@ it("constrains database setup, minimizes intake and validates stored receipt sha
   query(...args){return query(...args)}
  }
  const store=createReportStore(env,Fake);
- const next=value=>query.mockResolvedValueOnce({rows:[{result:value}]});
+ const next=value=>query.mockResolvedValueOnce({rows:[{trusted:true,result:value}]});
  next(responseId);expect(await store(userId,capability)).toBe(responseId);
  expect(query.mock.calls[0][1][0]).toMatch(/^[a-f0-9]{64}$/);
+ expect(query.mock.calls[0][0]).toContain("current_user='maya_report_api' and session_user='maya_report_api'");
+ expect(query.mock.calls[0][0]).toContain("case when trusted then maya_safety.intake");
+ for(const trusted of [false,null,undefined]){
+  query.mockResolvedValueOnce({rows:[{trusted,result:responseId}]});
+  await expect(store(userId,capability)).rejects.toThrow("Invalid moderation database role");
+ }
  next({...result,secret:"private"});expect(await store(userId,capability,report)).toEqual(result);
  next(null);expect(await store(userId,capability,status)).toBeNull();
  for(const invalid of [{},{id:"bad"},{...result,state:"other"}]){

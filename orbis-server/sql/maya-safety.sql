@@ -1,6 +1,57 @@
--- Dedicated private Foundation moderation database only. Roles must already exist.
--- Install under a dedicated NOLOGIN owner, never the runtime or moderator roles.
+-- Private Foundation moderation schema. A shared database is allowed only when
+-- the actual roles pass the cross-schema privilege preflight below.
+-- Roles must already exist. Install under the dedicated NOLOGIN owner, never
+-- the runtime or moderator roles. Grant database CREATE temporarily to the
+-- owner to install the schema, then revoke it. Never alter unrelated grants.
 begin;
+do $$
+declare target record;
+begin
+ if current_user <> 'maya_safety_owner' then
+  raise exception 'MAYA_SAFETY_OWNER_REQUIRED';
+ end if;
+ if (select count(*) from pg_roles where rolname in
+    ('maya_safety_owner','maya_report_api','maya_report_moderator')) <> 3 then
+  raise exception 'MAYA_SAFETY_ROLES_REQUIRED';
+ end if;
+ for target in select oid,rolname,rolcanlogin,rolinherit,rolsuper,rolcreatedb,
+  rolcreaterole,rolreplication,rolbypassrls from pg_roles
+  where rolname in ('maya_safety_owner','maya_report_api','maya_report_moderator')
+ loop
+  if target.rolinherit or target.rolsuper or target.rolcreatedb or
+     target.rolcreaterole or target.rolreplication or target.rolbypassrls or
+     (target.rolname='maya_safety_owner' and target.rolcanlogin) or
+     exists(select from pg_auth_members where member=target.oid) then
+   raise exception 'MAYA_SAFETY_ROLE_NOT_ISOLATED: %',target.rolname;
+  end if;
+  if target.rolname<>'maya_safety_owner' and
+     has_database_privilege(target.oid,current_database(),'CREATE') then
+   raise exception 'MAYA_SAFETY_DATABASE_CREATE_DENIED: %',target.rolname;
+  end if;
+  if exists(select from pg_namespace n where n.nspname !~ '^pg_' and
+    n.nspname<>'information_schema' and has_schema_privilege(target.oid,n.oid,'CREATE')) then
+   raise exception 'MAYA_SAFETY_FOREIGN_SCHEMA_CREATE: %',target.rolname;
+  end if;
+  if exists(select from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname !~ '^pg_' and n.nspname<>'information_schema' and
+    has_schema_privilege(target.oid,n.oid,'USAGE') and
+    case
+     when c.relkind in ('r','p','v','m','f') then
+      has_table_privilege(target.oid,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+       or has_any_column_privilege(target.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+     when c.relkind='S' then has_sequence_privilege(target.oid,c.oid,'SELECT,USAGE,UPDATE')
+     else false
+    end) then
+   raise exception 'MAYA_SAFETY_FOREIGN_RELATION_ACCESS: %',target.rolname;
+  end if;
+  if exists(select from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname !~ '^pg_' and n.nspname<>'information_schema' and
+    p.prosecdef and has_schema_privilege(target.oid,n.oid,'USAGE') and
+    has_function_privilege(target.oid,p.oid,'EXECUTE')) then
+   raise exception 'MAYA_SAFETY_FOREIGN_DEFINER_ACCESS: %',target.rolname;
+  end if;
+ end loop;
+end $$;
 create schema maya_safety;
 revoke all on schema maya_safety from public;
 grant usage on schema maya_safety to maya_report_api, maya_report_moderator;

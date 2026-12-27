@@ -52,8 +52,11 @@ function createReportStore(env = process.env, Database = Pool) {
   return async function execute(userId, capability, input) {
     const owner = createHash("sha256").update(["orbis-maya",issuer,userId].join("|")).digest("hex");
     const args = [owner, capability, input?.responseId ?? null, input?.reason ?? null, input?.excerpt ?? null];
-    const {rows} = await db.query("select maya_safety.intake($1,$2,$3,$4,$5) as result", args);
-    const value = rows[0]?.result;
+    const {rows} = await db.query(`select trusted,
+      case when trusted then maya_safety.intake($1,$2,$3,$4,$5) end as result
+      from (select current_user='maya_report_api' and session_user='maya_report_api' as trusted) role_check`, args);
+    if (rows[0]?.trusted !== true) throw new Error("Invalid moderation database role");
+    const value = rows[0].result;
     if (!input && typeof value === "string" && uuid.test(value)) return value;
     if (input && value === null) return null;
     if (input && typeof value?.id === "string" && uuid.test(value.id) &&
