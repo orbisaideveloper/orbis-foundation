@@ -17,7 +17,7 @@ const { PrismaClient } = require("@prisma/client");
 
 const aiChatService = require("./ai/AIChatService.cjs");
 const { createMayaRouter } = require("./maya-api.cjs");
-const { createMayaAuthorization } = require("./ai/maya/MayaAuthorization.cjs");
+const { createMayaRuntime } = require("./ai/maya/MayaCentralRuntime.cjs");
 const providerManager = require("./ai/AIProviderManager.cjs");
 const {
   requireAuthenticatedAdmin,
@@ -292,10 +292,8 @@ app.disable("x-powered-by");
 // Maya owns its stricter CORS/parser boundary before the global handlers.
 // The Admin adapter denies access when configuration or membership is missing.
 app.use("/api/maya", createMayaRouter({
-  authMiddleware: requireAuthenticatedUser,
   providerManager,
-  authorizeCapability: createMayaAuthorization(),
-  reportStore: require("./ai/maya/MayaReports.cjs").createReportStore(),
+  ...createMayaRuntime({ legacyAuth: requireAuthenticatedUser }),
 }));
 app.use(cors(getCorsOptions));
 app.use((error, req, res, next) => {

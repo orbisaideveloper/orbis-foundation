@@ -24,7 +24,7 @@ function routeFailure(status, code) {
   return { failure: { status, code } };
 }
 
-function validateMayaRoute(req, reportStore) {
+function validateMayaRoute(req, reportStore, requireLiveSession) {
   const userId = req.publicUser?.id;
   if (typeof userId !== "string" || !userId) return routeFailure(401, "MAYA_AUTH_REQUIRED");
   const reporting = req.path !== "/request";
@@ -33,8 +33,9 @@ function validateMayaRoute(req, reportStore) {
     return routeFailure(400, "MAYA_RECEIPT_INVALID");
   const protectedMode = reporting || opt === "v1";
   if (protectedMode && !reportStore) return routeFailure(503, "MAYA_REPORT_UNAVAILABLE");
-  const sessionId = protectedMode && reports.liveSession(req, userId);
-  if (protectedMode && !sessionId) return routeFailure(401, "MAYA_AUTH_REQUIRED");
+  const scopedSession = protectedMode || requireLiveSession;
+  const sessionId = scopedSession && reports.liveSession(req, userId);
+  if (scopedSession && !sessionId) return routeFailure(401, "MAYA_AUTH_REQUIRED");
   const payload = validateMayaPayload(req, reporting);
   if (payload.failure) return payload;
   return { userId, reporting, protectedMode, sessionId, ...payload };
@@ -105,6 +106,7 @@ function createMayaRouter({
   providerManager,
   authorizeCapability,
   reportStore,
+  requireLiveSession = false,
   allowedOrigins = (process.env.MAYA_ALLOWED_ORIGINS || "").split(",").map((item) => item.trim()).filter(Boolean),
   clock = () => Date.now(),
   timeoutMs = 60_000,
@@ -161,7 +163,7 @@ function createMayaRouter({
     if (!req.is("application/json")) return sendFailure(res, 415, "MAYA_JSON_REQUIRED");
     return authMiddleware(req, res, next);
   }, async (req, res) => {
-    const validated = validateMayaRoute(req, reportStore);
+    const validated = validateMayaRoute(req, reportStore, requireLiveSession);
     if (validated.failure) {
       return sendFailure(res, validated.failure.status, validated.failure.code);
     }

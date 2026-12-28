@@ -91,14 +91,17 @@ function hasServerControlledAdminMembership(user) {
 
 function createIdentityLookup(dependencies = {}) {
   const makeClient = dependencies.createClient || createClient;
+  const resolveConfiguration = dependencies.resolveConfiguration || (() => ({
+    supabaseUrl: process.env.SUPABASE_URL,
+    supabaseAnonKey: process.env.SUPABASE_ANON_KEY,
+  }));
   const identityTimeoutMs =
     dependencies.identityTimeoutMs || ADMIN_IDENTITY_TIMEOUT_MS;
   let cachedClient = null;
   let cachedConfiguration = null;
 
   return async function lookupIdentity(token) {
-    const supabaseUrl = process.env.SUPABASE_URL;
-    const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
+    const { supabaseUrl, supabaseAnonKey } = resolveConfiguration();
     if (!supabaseUrl || !supabaseAnonKey) {
       return { state: "UNAVAILABLE" };
     }
