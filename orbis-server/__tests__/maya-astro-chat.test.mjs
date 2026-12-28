@@ -37,3 +37,13 @@ it('passes contradiction validation into provider fallback and rejects a bad fin
  expect(validate(bad)).toBe(false);
  expect(validate({content:JSON.stringify({reply:'আপনার লগ্ন মকর।'})})).toBe(true);
 });
+
+it('applies the Groq budget without dropping supplied chart facts', async()=>{
+ vi.stubEnv('GROQ_ENABLED','true');
+ try {
+  const request=body(),manager={generateChat:vi.fn().mockResolvedValue({content:JSON.stringify({reply:'আপনার লগ্ন মকর।'})})};
+  expect(await generateMayaResult(manager,request)).toEqual({reply:'আপনার লগ্ন মকর।'});
+  expect(manager.generateChat.mock.calls[0][1]).toMatchObject({preferredProvider:'Groq',maxTokens:768});
+  expect(manager.generateChat.mock.calls[0][0].some(m=>m.role==='system'&&m.content.includes('মকর'))).toBe(true);
+ } finally {vi.unstubAllEnvs();}
+});

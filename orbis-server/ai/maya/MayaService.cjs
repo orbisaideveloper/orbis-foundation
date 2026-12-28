@@ -3,6 +3,9 @@ const { validateMayaResult } = require("./MayaContract.cjs");
 const { logEvent, safeCode } = require("./MayaDiagnostics.cjs");
 
 const LANGUAGES = Object.freeze({ bn: "Bengali", en: "English", hi: "Hindi" });
+// Foundation’s Groq project enforces 1,000 output tokens per minute.
+// A 2,048-token Maya request was rejected before generation; keep headroom.
+const GROQ_MAYA_MAX_TOKENS = 768;
 
 const SIGNS = Object.freeze({
   bn: ["মেষ","বৃষ","মিথুন","কর্কট","সিংহ","কন্যা","তুলা","বৃশ্চিক","ধনু","মকর","কুম্ভ","মীন"],
@@ -237,14 +240,19 @@ async function generateMayaResult(providerManager, request) {
   let preferredProvider;
   if (process.env.GROQ_ENABLED === "true") preferredProvider = "Groq";
   else if (process.env.OLLAMA_URL && process.env.OLLAMA_MODEL && process.env.OLLAMA_API_KEY) preferredProvider = "Ollama";
+  const usesGroq = preferredProvider === "Groq";
   try {
-    response = await providerManager.generateChat(buildMayaMessages(request), {
+    const messages = buildMayaMessages(request);
+    if (usesGroq) {
+      messages[0].content += " Keep the answer concise enough to return a complete JSON object within the output budget. Cover the requested point and avoid repetition.";
+    }
+    response = await providerManager.generateChat(messages, {
     task: request.capability === "general.chat" ? "general-chat" : "reasoning",
     preferredProvider,
     requirements: { capabilities: ["chat", "multilingual"] },
     timeoutMs: 25_000,
     responseFormat: "json_object",
-    maxTokens: 2048,
+    maxTokens: usesGroq ? GROQ_MAYA_MAX_TOKENS : 2048,
     validateResponse: (candidate) => parseMayaResponse(request.capability, candidate, request.input.chart) !== null,
     });
   } catch (error) {
