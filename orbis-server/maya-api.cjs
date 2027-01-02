@@ -97,6 +97,10 @@ async function sendMayaGeneration(res, { pending, timeoutMs, protectedMode, repo
 function sendMayaProcessingFailure(res, reporting, error) {
   if (reporting && error?.code === "P0429") return sendFailure(res, 429, "MAYA_RATE_LIMITED");
   logEvent("request.failed", { phase: currentTrace().phase, code: safeCode(error) });
+  if (currentTrace().phase === "provider" && error?.code === "PROVIDER_UNAVAILABLE_429") {
+    res.set("Retry-After", "60");
+    return sendFailure(res, 429, "MAYA_RATE_LIMITED");
+  }
   const timedOut = error?.message === "MAYA_TIMEOUT" || error?.code === "PROVIDER_TIMEOUT" || error?.code === "MAYA_POLICY_TIMEOUT";
   return sendFailure(res, timedOut ? 504 : 503, timedOut ? "MAYA_TIMEOUT" : "MAYA_SERVICE_UNAVAILABLE");
 }

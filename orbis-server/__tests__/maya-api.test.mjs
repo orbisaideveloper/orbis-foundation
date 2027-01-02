@@ -96,6 +96,17 @@ describe("Maya gateway boundary", () => {
     fixture.providerManager.generateChat.mockRejectedValueOnce(new Error("secret"));
     expect((await fixture.send()).text).not.toContain("secret");
   });
+  it("reports a provider 429 as a bounded retry hint without rerouting or exposing details", async () => {
+    const fixture = setup();
+    fixture.providerManager.generateChat.mockRejectedValueOnce(Object.assign(new Error("private"), {code:"PROVIDER_UNAVAILABLE_429"}));
+    const limited = await fixture.send();
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe("MAYA_RATE_LIMITED");
+    expect(limited.headers["retry-after"]).toBe("60");
+    expect(limited.text).not.toContain("private");
+    expect(fixture.providerManager.generateChat).toHaveBeenCalledTimes(1);
+    expect((await fixture.send()).status).toBe(200);
+  });
   it("bounds rate windows and user buckets", async () => {
     let now = 0;
     const fixture = setup({ maxRequests: 1, maxUsers: 1, clock: () => now });

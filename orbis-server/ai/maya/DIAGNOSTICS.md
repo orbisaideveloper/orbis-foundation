@@ -10,6 +10,6 @@ Local storage: ~/.config/orbis/maya-diagnostics/events.jsonl. Owner-private dire
 
 Authorization denies only on a matching explicit allowed:false policy result. Non-2xx, transport errors, malformed/mismatched policy replies fail closed as unavailable; aborted policy requests become timeout. Access is never granted during an outage.
 
-Run the supplied ORBIS-MAYA-DIAGNOSTICS.sh --report after reproducing a failing question. The report re-filters the last 150 events and adds gateway health plus relevant source hashes; it never copies the raw gateway log. It can be shared for diagnosis. Log export is local/manual.
+Run the supplied ORBIS-MAYA-DIAGNOSTICS.sh --report after reproducing a failing question. The report re-filters the last 150 events and adds gateway health plus relevant source hashes; it never copies the raw gateway log. It can be shared for diagnosis. On Render (RENDER=true), the same sanitized correlation records are also written to the existing service application log; no extra service or credentials. Groq HTTP status, finish reason and accepted provider/model can now be correlated, independent of concurrent requests. A provider 429 becomes a bounded 60-second retry hint; the gateway never silently retries it or changes provider. Other failures retain the existing fail-closed response.
 
 Provider or validation success is not certification of astronomical or interpretive accuracy. Full Linux/Sonar gates remain separate.

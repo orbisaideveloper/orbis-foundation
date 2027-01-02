@@ -52,12 +52,17 @@ it("writes traced events in production and skips persistence in tests", () => {
   vi.spyOn(os, "homedir").mockReturnValue(directory);
   try {
     vi.stubEnv("NODE_ENV", "production");
-    diagnostics.runWithTrace(() => diagnostics.logEvent(EVENT));
+    vi.stubEnv("RENDER", "true");
+    const stdout=vi.spyOn(console,"info").mockImplementation(()=>{});
+    diagnostics.runWithTrace(() => diagnostics.logEvent(EVENT,{provider:"Groq",model:"qwen/qwen3.8-27b",token:"never-log-this"}));
+    expect(JSON.parse(stdout.mock.calls[0][0])).toMatchObject({event:EVENT,provider:"Groq",model:"qwen/qwen3.8-27b"});
+    expect(stdout.mock.calls[0][0]).not.toContain("never-log-this");
     const file = path.join(directory, ".config/orbis/maya-diagnostics", LOG_NAME);
     const before = fs.readFileSync(file, "utf8");
     expect(JSON.parse(before).event).toBe(EVENT);
     vi.stubEnv("NODE_ENV", "test");
     diagnostics.runWithTrace(() => diagnostics.logEvent(EVENT));
     expect(fs.readFileSync(file, "utf8")).toBe(before);
+    expect(stdout).toHaveBeenCalledTimes(1);
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });

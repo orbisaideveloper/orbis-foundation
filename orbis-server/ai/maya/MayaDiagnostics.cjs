@@ -7,7 +7,8 @@ const os = require("node:os");
 const context = new AsyncLocalStorage();
 const EVENTS = new Set(["request.start", "request.finish", "auth.accepted", "policy.start", "policy.http", "policy.allowed", "policy.denied", "policy.failed", "generation.start", "generation.failed", "generation.ready", "provider.start", "provider.http", "provider.ready", "provider.failed", "validation.accepted", "validation.rejected", "request.failed"]);
 const CODES = new Set(["MAYA_TIMEOUT", "MAYA_POLICY_TIMEOUT", "MAYA_POLICY_UNAVAILABLE", "MAYA_RESULT_INVALID", "PROVIDER_TIMEOUT", "PROVIDER_AUTH_FAILED", "PROVIDER_UNAVAILABLE", "PROVIDER_EMPTY_RESPONSE", "PROVIDER_RESPONSE_REJECTED", "PROVIDER_RESPONSE_INVALID", "UNKNOWN"]);
-const MODELS = new Set(["Qwen/Qwen3-8B:fastest", "Qwen/Qwen3-4B:featherless-ai", "Qwen/Qwen2.5-Coder-7B-Instruct:fastest"]);
+const PROVIDERS = new Set(["Groq", "Ollama", "Hugging Face"]);
+const MODELS = new Set(["qwen/qwen3.8-27b","Qwen/Qwen3-8B:fastest", "Qwen/Qwen3-4B:featherless-ai", "Qwen/Qwen2.5-Coder-7B-Instruct:fastest"]);
 const REASONS = new Set(["CONTENT_INVALID", "JSON_INVALID", "SCHEMA_INVALID", "CHART_FACTS_MISMATCH", "POLICY_RESPONSE_INVALID", "POLICY_HTTP_ERROR", "POLICY_TRANSPORT_ERROR", "POLICY_TIMEOUT"]);
 function safeCode(error) {
   const value = typeof error === "string" ? error : error?.code || error?.message;
@@ -26,6 +27,7 @@ function makeRecord(event, fields = {}, trace = context.getStore()) {
   if (["auth", "policy", "provider"].includes(fields.phase)) record.phase = fields.phase;
   if (fields.code !== undefined) record.code = safeCode(fields.code);
   if (REASONS.has(fields.reason)) record.reason = fields.reason;
+  if (PROVIDERS.has(fields.provider)) record.provider = fields.provider;
   if (fields.model !== undefined) record.model = MODELS.has(fields.model) ? fields.model : "other";
   if (["stop", "length", "content_filter", "tool_calls"].includes(fields.finishReason)) record.finishReason = fields.finishReason;
   if (typeof fields.reasoningPresent === "boolean") record.reasoningPresent = fields.reasoningPresent;
@@ -66,7 +68,10 @@ function appendRecord(record, directory = path.join(os.homedir(), ".config/orbis
 }
 function logEvent(event, fields, trace) {
   const record = makeRecord(event, fields, trace);
-  if (process.env.NODE_ENV !== "test") appendRecord(record);
+  if (process.env.NODE_ENV === "test" || !record) return;
+  appendRecord(record);
+  // Render app logs expose only the existing sanitized record and correlation ID.
+  if (process.env.RENDER === "true") console.info(JSON.stringify(record));
 }
 function currentTrace() { return context.getStore(); }
 module.exports = { runWithTrace, currentTrace, makeRecord, appendRecord, logEvent, safeCode };

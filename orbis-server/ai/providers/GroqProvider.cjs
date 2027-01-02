@@ -1,4 +1,5 @@
 const AIProvider = require("./AIProvider.cjs");
+const { logEvent } = require("../maya/MayaDiagnostics.cjs");
 
 function failure(code) {
   const error = new Error(code);
@@ -18,6 +19,8 @@ class GroqProvider extends AIProvider {
     if (!this.token) throw failure("PROVIDER_AUTH_FAILED");
 
     const model = options.model || this.model;
+    const startedAt = Date.now();
+    logEvent("provider.start", { provider: "Groq", model });
     const timeoutMs = Math.max(1000, Math.min(Number(options.timeoutMs) || 25000, 60000));
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -42,6 +45,7 @@ class GroqProvider extends AIProvider {
           signal: controller.signal,
         },
       );
+      logEvent("provider.http", { provider: "Groq", status: response.status, durationMs: Date.now() - startedAt });
       if (!response.ok) {
         throw failure(response.status === 401 || response.status === 403
           ? "PROVIDER_AUTH_FAILED"
@@ -51,6 +55,7 @@ class GroqProvider extends AIProvider {
       const data = await response.json();
       const choice = data?.choices?.[0];
       const content = choice?.message?.content;
+      logEvent("provider.ready", { provider: "Groq", model, finishReason: choice?.finish_reason, completionTokens: data?.usage?.completion_tokens, durationMs: Date.now() - startedAt });
       if (choice?.finish_reason !== "stop"
           || typeof content !== "string" || !content.trim()
           || Buffer.byteLength(content, "utf8") > 48 * 1024) {
@@ -66,6 +71,7 @@ class GroqProvider extends AIProvider {
       let code = "PROVIDER_UNAVAILABLE";
       if (error?.name === "AbortError") code = "PROVIDER_TIMEOUT";
       else if (/^PROVIDER_[A-Z0-9_]+$/.test(error?.code || "")) code = error.code;
+      logEvent("provider.failed", { provider: "Groq", model, code, durationMs: Date.now() - startedAt });
       throw failure(code);
     } finally {
       clearTimeout(timer);

@@ -29,6 +29,7 @@ const HOUSE_TOPICS = [
  "gains, networks and aspirations", "expenses, retreat and solitude",
 ];
 const RULERS = ["Mars","Venus","Mercury","Moon","Sun","Mercury","Venus","Mars","Jupiter","Saturn","Saturn","Jupiter"];
+const ASPECT_LABEL = Object.freeze({ bn: n => `${n} নম্বর পূর্ণ দৃষ্টি`, hi: n => `${n}वीं पूर्ण दृष्टि`, en: n => `full aspect number ${n}` });
 function namedChartFacts(chart, language) {
   const signs = SIGNS[language] ?? SIGNS.en;
   let languageIndex = 1;
@@ -37,7 +38,7 @@ function namedChartFacts(chart, language) {
   const name = id => BODIES[id][languageIndex];
   const ascSign = Math.floor(chart.ascendant / 30);
   const moon = chart.planets.find(p => p.id === "Moon");
-  const natalAspects = chart.planets.flatMap(p => fullAspectTargets(p).map(aspect=>({planet:name(p.id),id:p.id,...aspect})));
+  const natalAspects = chart.planets.flatMap(p => fullAspectTargets(p).map(aspect=>({planet:name(p.id),id:p.id,...aspect,aspectLabel:(ASPECT_LABEL[language] ?? ASPECT_LABEL.en)(aspect.aspectNumber)})));
   return {
     ascendant: { sign: signs[ascSign], signEnglish: SIGNS.en[ascSign], degreeInSign: chart.ascendant % 30 },
     moonSign: signs[moon.sign],
@@ -185,7 +186,7 @@ function baseMayaMessages(request) {
       "CHART_PRESENT: the selected profile already has a calculated natal chart, supplied below on EVERY request. You have all required positions for discussing this chart. Do NOT ask again for birth date, time, address or the chart. Do NOT offer to calculate a chart yourself, claim to have saved it, or refer the user elsewhere instead of answering. Answer NOW using these facts.",
       "For a chart question, first state the relevant actual house/sign/occupants and ruler placement in one short paragraph. Then explain their traditional meaning and how they relate to each other in several clear paragraphs. Explain the reasoning in everyday language. Avoid empty promises such as 'a detailed explanation will be provided'. If asked to explain the whole chart, give a substantive overview of the actual ascendant, Moon, and major occupied houses, not a request for information already supplied.",
       "Accuracy rules: Copy decimal degrees exactly from degreeInSign, rounded to four decimal places with the degree symbol. Never reinterpret decimal digits as arcminutes or arcseconds. State each house sign separately from its ruling planet and the ruler's location. Do not mix two sign names into one sign. Describe traditional interpretations as possible themes, not guaranteed personality traits, talents, success, happiness or outcomes. Sharing a house alone does not establish a special yoga, mutual strengthening or maximum benefit. Use natural, clear language in the requested response language; avoid invented technical terms and literal machine translations.",
-      "Full natal aspects are already calculated for all twelve houses in natalAspects. For a house question include the relevant actual aspecting planet, fromHouse, aspectNumber and toHouse; explain how occupation, rulership and these aspects combine in the traditional reading. Use only listed aspects. An empty natalAspects list means no full aspect under this rule, not a universal statement; Rahu and Ketu special aspects are not included. Distinguish natal aspects from transit or active-period links. Do not invent an aspect or infer that every aspect guarantees a benefit or harm.",
+      "Full natal aspects are already calculated for all twelve houses in natalAspects. For a house question include the relevant actual aspecting planet, fromHouse, aspectNumber and toHouse; explain how occupation, rulership and these aspects combine in the traditional reading. Use only listed aspects. Copy the supplied aspectLabel exactly when stating a natal aspect; it is the Parashari full house-counting aspect, NOT a Western angular aspect. Never call Saturn’s third or tenth full aspect a trine (त्रिकोण दृष्टि, ত্রিকোণ দৃষ্টি) or square; use the supplied number and target house, not a guessed geometric label. An empty natalAspects list means no full aspect under this rule, not a universal statement; Rahu and Ketu special aspects are not included. Distinguish natal aspects from transit or active-period links. Do not invent an aspect or infer that every aspect guarantees a benefit or harm.",
       "Use traditionalTopics for each house. House 3 concerns siblings, communication, effort and skills; do not substitute marriage (7), property/home (4), or general health (1/6). A ruler's sign means its LOCATION, not that a sign rules a planet. Example: a Pisces house is ruled by Jupiter; Jupiter located in Aquarius is still the ruler of Pisces. Separate rulership from location in different sentences.",
       "Personal circumstances can be asked AFTER giving the chart-based explanation, only if needed for follow-up. Do not turn interpretations into definite personal events. Acknowledge limitations once when relevant, rather than replacing the explanation with disclaimers.",
       "This is an interactive discussion, not a report generator. Answer only the user's question in detail when requested; do not repeat all twelve houses.",
@@ -296,7 +297,7 @@ async function generateMayaResult(providerManager, request) {
     logEvent("generation.failed", { code: safeCode(error) });
     throw error;
   }
-  logEvent("generation.ready");
+  logEvent("generation.ready", { provider: response?.provider?.name, model: response?.provider?.model });
   const result = parseMayaResponse(request.capability, response, request.input.chart, request.input.currentContext);
   if (!result) {
     const error = new Error("MAYA_RESULT_INVALID");
