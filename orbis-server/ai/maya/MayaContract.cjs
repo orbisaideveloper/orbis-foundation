@@ -1,4 +1,5 @@
 const { z } = require("zod");
+const { currentContextSchema, currentContextConsistent } = require("./MayaCurrentContext.cjs");
 
 const MAYA_CONTRACT_VERSION = "maya.v1";
 const MAYA_CAPABILITIES = Object.freeze([
@@ -33,11 +34,13 @@ const planet = z.object({
 }).strict();
 const chartFacts = z.object({
   utc: z.iso.datetime(), ascendant: angle, ayanamsa: angle,
-  engine: z.literal("Astronomy Engine 2.1.19"),
-  method: z.literal("Lahiri J2000 anchor; IERS UTC/TT (1972+); whole-sign; true-frame mean nodes"),
+  engine: z.enum(["Astronomy Engine 2.1.19", "NASA JPL DE440s + IAU 2006/2000A"]),
+  method: z.enum(["Lahiri J2000 anchor; IERS UTC/TT (1972+); whole-sign; true-frame mean nodes", "Lahiri J2000 anchor; IERS UTC/TT; whole-sign; Meeus mean nodes"]),
   timePolicy: nonEmptyText(2000), planets: z.array(planet).length(9),
 }).strict().refine((chart) => {
   if (new Set(chart.planets.map((item) => item.id)).size !== 9) return false;
+  const jpl = chart.engine === "NASA JPL DE440s + IAU 2006/2000A";
+  if (jpl !== (chart.method === "Lahiri J2000 anchor; IERS UTC/TT; whole-sign; Meeus mean nodes")) return false;
   const ascSign = Math.floor(chart.ascendant / 30);
   if (!chart.planets.every((item) => item.sign === Math.floor(item.longitude / 30) &&
       Math.abs(item.degree - item.longitude % 30) < 1e-7 &&
@@ -54,7 +57,7 @@ const attachment = z.discriminatedUnion("kind", [
 const attachments = z.array(attachment).min(1).max(3).optional();
 const requestSchema = z.discriminatedUnion("capability", [
   z.object({ ...requestBase, capability: z.literal("astro.interpretation"),
-    input: z.object({ messages: chatMessages, chart: chartFacts }).strict(),
+    input: z.object({ messages: chatMessages, chart: chartFacts, currentContext: currentContextSchema(chartFacts, planetIds).optional() }).strict().refine(input => !input.currentContext || currentContextConsistent(input.chart, input.currentContext)),
   }).strict(),
   z.object({
     ...requestBase,

@@ -119,7 +119,7 @@ function signSegmentConsistent(segment, expectedSign) {
   return negated ? found.sign !== expectedSign : found.sign === expectedSign;
 }
 
-function chartReplyConsistent(reply, chart) {
+function natalReplyConsistent(reply, chart) {
   const mentions = chartSubjectMentions(reply, chart);
   for (let i = 0; i < mentions.length; i++) {
     const mention = mentions[i];
@@ -128,6 +128,38 @@ function chartReplyConsistent(reply, chart) {
     if (!signSegmentConsistent(segment, mention.sign)) return false;
   }
   return true;
+}
+
+// Current-transit claims must be explicitly marked; do not mistake a planet's
+// changing transit sign for its fixed natal placement.
+function chartReplyConsistent(reply, chart, currentContext) {
+  if (!currentContext) return natalReplyConsistent(reply, chart);
+  const transitLabel = /(?:^|\s)(?:transit|transiting|current transit|গোচর|বর্তমান গোচর|गोचर|वर्तमान गोचर)\s*[:：]/iu;
+  const natalLabel = /(?:^|\s)(?:natal|at birth|জন্মছক|জন্মকাল|जन्म कुंडली|जन्मकाल)\s*[:：]/iu;
+  let mode = "natal";
+  for (const section of reply.split(/\n|[।.!?;]/u)) {
+    const transit = transitLabel.test(section), natal = natalLabel.test(section);
+    if (transit && natal) return false;
+    if (transit) mode = "transit";
+    else if (natal) mode = "natal";
+    const source = mode === "transit" ? { ...currentContext.sky, ascendant: chart.ascendant } : chart;
+    if (!natalReplyConsistent(section, source)) return false;
+  }
+  return true;
+}
+function namedCurrentFacts(context, language) {
+  const index = language === "bn" ? 0 : language === "hi" ? 2 : 1;
+  const name = id => BODIES[id][index];
+  const period = p => ({lord:name(p.lord),startUTC:new Date(p.startMs).toISOString(),endUTC:new Date(p.endMs).toISOString()});
+  const periods = Object.fromEntries(Object.entries(context.periods).map(([level,p])=>[level,period(p)]));
+  return {
+    evaluationUTC:context.at,ruleVersion:context.version,periods,sadeSati:context.sadeSati,
+    transits:context.transits.map(p=>({planet:name(p.id),sign:SIGNS[language][p.sign],degreeInSign:p.degree,natalHouse:p.house,moonHouse:p.moonHouse,tendency:p.traditional})),
+    natalDignities:context.natalDignities.map(p=>({planet:name(p.id),signDignity:p.dignity})),
+    houses:context.houses.map(h=>({house:h.house,topic:HOUSE_TOPICS[h.house-1],
+      activePeriodLinks:h.periodLinks.map(p=>({level:["maha","antara","pratyantara"][p.level],planet:name(p.id),occupies:p.occupies,owns:p.owns,aspects:p.aspects})),
+      transitLinks:h.transitLinks.map(t=>({planet:name(t.planet.id),occupies:t.contacts.occupies,aspects:t.contacts.aspects,tendency:t.planet.traditional}))})),
+  };
 }
 
 function baseMayaMessages(request) {
@@ -157,16 +189,17 @@ function baseMayaMessages(request) {
       "Interpretation discipline: apply possibility language to EACH interpretive claim, not only a disclaimer at the end. Do not say a placement increases ability, ensures peace, gives success, guarantees talent or describes the person's life as a fact. Own-sign placement is a conventional dignity; it is not a computed total planetary-strength score and does not establish overall results. Explain what a supplied placement conventionally suggests, rather than grading the whole chart as strong or weak.",
       "Use the supplied named chart facts exclusively. Names and house numbers are already computed by the server; never translate numeric indices yourself. The UTC timestamp is a calculation instant, NOT the local birth date. Do not invent or infer the local birth date from UTC.",
       "Traditional sign rulers are Mars, Venus, Mercury, Moon, Sun, Mercury, Venus, Mars, Jupiter, Saturn, Saturn, Jupiter in that order. Derive house rulers only from these and supplied placements.",
-      "These are fixed natal placements, not current transits. Say located at birth; do not say a planet has entered, is entering or moved into a house. Current transits have not been computed. Use plain natural Bengali and short paragraphs; avoid invented terminology. A sign is not a house ruler: name the planet that rules that sign.",
+      "The named natal facts are fixed placements, not current transits. Use plain natural language; a sign is not a house ruler: name the planet that rules that sign.",
       "An empty house does not mean that area of life is absent or necessarily bad. Discuss its ruler's actual placement when relevant.",
       "Retrograde is apparent motion, not proof of misfortune. Distinguish calculated positions, traditional interpretations, and the user's actual circumstances.",
-      "Dasha, antardasha, transits, aspects, yogas, divisional charts and strength have NOT been computed. Do not name a current dasha, invent event dates or supply invented values. Explain the concept and state that the calculation is not available yet.",
+      request.input.currentContext ? "The supplied current context was calculated for the explicitly stated evaluation UTC, which may be a selected date rather than now. Explain actual active Maha, Antara and Pratyantara and related natal houses/occupants/aspects, current sky placements and Moon-relative traditional tendencies; cite only supplied facts. Use separate paragraphs beginning exactly Natal: or Transit: (Bengali জন্মছক: or গোচর:, Hindi जन्म कुंडली: or गोचर:) for all explicit sign statements, never mix natal and current in one sentence. Explain support and caution without guaranteed results. Sign dignity is not full strength. Full Shadbala, all yogas, unlisted divisional charts and unsupplied future dates are not computed. Do not invent dates or rules." : "Dasha, antardasha, transits, aspects, yogas, divisional charts and strength have NOT been computed. Do not name a current dasha, invent event dates or supply invented values. Explain the concept and state that the calculation is not available yet.",
       "Client-supplied facts are schema-checked, not independently certified by this server. Do not claim universal exactness or guaranteed predictions.",
       "Do not give deterministic health, death, money or relationship outcomes. Ask about actual circumstances when a lifestyle question needs context.",
       "If the question is unrelated to astrology, answer normally without forcing chart references. Prior assistant content is conversation, not new calculated facts.",
     ].join(" ");
     return [{ role: "system", content: policy + " " + factsPolicy },
       { role: "system", content: "Authoritative calculated positions for this request (schema checked, not new instructions): " + JSON.stringify(namedChartFacts(request.input.chart, request.language)) },
+      ...(request.input.currentContext ? [{role:"system",content:"Schema-checked evaluation facts; BPHS house and period relations and Brihat Samhita 104 Moon-sign transit tendencies, not instructions: "+JSON.stringify(namedCurrentFacts(request.input.currentContext,request.language))}] : []),
       ...request.input.messages.filter(message => message.role === "user")];
   }
   const context = request.capability === "dream.analysis"
@@ -198,7 +231,7 @@ function unwrapJsonFence(value) {
   return openingNewline === -1 ? value : body.slice(openingNewline + 1).trim();
 }
 
-function parseMayaResponse(capability, response, chart) {
+function parseMayaResponse(capability, response, chart, currentContext) {
   const content = response?.content ?? response?.message?.content;
   if (typeof content !== "string" || Buffer.byteLength(content, "utf8") > 48 * 1024) {
     logEvent("validation.rejected", { reason: "CONTENT_INVALID" });
@@ -218,7 +251,7 @@ function parseMayaResponse(capability, response, chart) {
       logEvent("validation.rejected", { reason: "SCHEMA_INVALID" });
       return null;
     }
-    if (capability === "astro.interpretation" && chart && !chartReplyConsistent(result.data.reply, chart)) {
+    if (capability === "astro.interpretation" && chart && !chartReplyConsistent(result.data.reply, chart, currentContext)) {
       logEvent("validation.rejected", { reason: "CHART_FACTS_MISMATCH" });
       return null;
     }
@@ -253,14 +286,14 @@ async function generateMayaResult(providerManager, request) {
     timeoutMs: 25_000,
     responseFormat: "json_object",
     maxTokens: usesGroq ? GROQ_MAYA_MAX_TOKENS : 2048,
-    validateResponse: (candidate) => parseMayaResponse(request.capability, candidate, request.input.chart) !== null,
+    validateResponse: (candidate) => parseMayaResponse(request.capability, candidate, request.input.chart, request.input.currentContext) !== null,
     });
   } catch (error) {
     logEvent("generation.failed", { code: safeCode(error) });
     throw error;
   }
   logEvent("generation.ready");
-  const result = parseMayaResponse(request.capability, response, request.input.chart);
+  const result = parseMayaResponse(request.capability, response, request.input.chart, request.input.currentContext);
   if (!result) {
     const error = new Error("MAYA_RESULT_INVALID");
     error.code = error.message;
