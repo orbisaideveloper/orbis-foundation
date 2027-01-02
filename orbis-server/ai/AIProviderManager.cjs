@@ -1,6 +1,4 @@
-const GroqProvider = require("./providers/GroqProvider.cjs");
-const OllamaProvider = require("./providers/OllamaProvider.cjs");
-const HuggingFaceProvider = require("./providers/HuggingFaceProvider.cjs");
+const { createRegisteredProviders } = require("./providers/ProviderFactories.cjs");
 const { modelRouter } = require("./models/ModelRouter.cjs");
 const { modelRegistry } = require("./models/ModelRegistry.cjs");
 
@@ -133,14 +131,8 @@ class AIProviderManager {
   }
 
   initializeDefaultProviders() {
-    const ollama = new OllamaProvider();
-    this.registerProvider(ollama);
-
-    const huggingFace = new HuggingFaceProvider();
-    this.registerProvider(huggingFace);
-
-    if (process.env.GROQ_ENABLED === "true") {
-      this.registerProvider(new GroqProvider());
+    for (const provider of createRegisteredProviders()) {
+      this.registerProvider(provider);
     }
     this.setActiveProvider("Ollama");
   }

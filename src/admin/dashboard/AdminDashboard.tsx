@@ -34,6 +34,7 @@ import {
   type RuntimeRegistryModel,
   type RuntimeRoutingSnapshot,
 } from "./sections/RuntimeModelRegistry";
+import { ProviderBenchmarkPanel } from "./sections/ProviderBenchmarkPanel";
 import { FoundationTableViewerRow } from "./FoundationTableViewer";
 
 type DashboardView =
@@ -927,6 +928,7 @@ export function AdminDashboard({
   );
 
   const renderModels = () => (
+    <div className="space-y-3">
     <RuntimeModelRegistry
       mode={providerStatus.modelRouting?.mode}
       providers={providerStatus.allProviders}
@@ -940,6 +942,8 @@ export function AdminDashboard({
         providerStatus.modelRouting?.lastRouting
       }
     />
+    <ProviderBenchmarkPanel previewMode={previewMode} />
+    </div>
   );
 
   const renderRuntime = () => (

@@ -28,6 +28,7 @@ const {
   validateChatPayload,
 } = require("./chat-api-security.cjs");
 const { createLearningRouter } = require("./learning-api.cjs");
+const { createProviderBenchmarkRouter } = require("./provider-benchmark-api.cjs");
 const {
   FoundationLearningService,
 } = require("./ai/learning/FoundationLearningService.cjs");
@@ -925,6 +926,8 @@ app.get("/api/system-stats", (req, res) => {
 app.get("/api/ai/providers/status", (req, res) => {
   res.json(providerManager.getStatus());
 });
+
+app.use("/api/admin/ai-test", createProviderBenchmarkRouter({ authMiddleware: requireAuthenticatedUser }));
 
 const chatRateLimiter = createChatRateLimiter();
 
