@@ -1,5 +1,6 @@
 const { exampleInstruction } = require("../bengali/BengaliExamples.cjs");
 const { validateMayaResult } = require("./MayaContract.cjs");
+const { fullAspectTargets } = require("./MayaCurrentContext.cjs");
 const { logEvent, safeCode } = require("./MayaDiagnostics.cjs");
 
 const LANGUAGES = Object.freeze({ bn: "Bengali", en: "English", hi: "Hindi" });
@@ -36,6 +37,7 @@ function namedChartFacts(chart, language) {
   const name = id => BODIES[id][languageIndex];
   const ascSign = Math.floor(chart.ascendant / 30);
   const moon = chart.planets.find(p => p.id === "Moon");
+  const natalAspects = chart.planets.flatMap(p => fullAspectTargets(p).map(aspect=>({planet:name(p.id),id:p.id,...aspect})));
   return {
     ascendant: { sign: signs[ascSign], signEnglish: SIGNS.en[ascSign], degreeInSign: chart.ascendant % 30 },
     moonSign: signs[moon.sign],
@@ -46,7 +48,8 @@ function namedChartFacts(chart, language) {
       const sign = (ascSign+i)%12, ruler = chart.planets.find(p => p.id === RULERS[sign]);
       return { house: i+1, traditionalTopics: HOUSE_TOPICS[i], sign: signs[sign], ruler: name(ruler.id),
         rulerSign: signs[ruler.sign], rulerHouse: ruler.house,
-        occupants: chart.planets.filter(p => p.house === i+1).map(p => name(p.id)) };
+        occupants: chart.planets.filter(p => p.house === i+1).map(p => name(p.id)),
+        natalAspects: natalAspects.filter(aspect=>aspect.toHouse===i+1) };
     }),
   };
 }
@@ -181,18 +184,19 @@ function baseMayaMessages(request) {
     const factsPolicy = [
       "CHART_PRESENT: the selected profile already has a calculated natal chart, supplied below on EVERY request. You have all required positions for discussing this chart. Do NOT ask again for birth date, time, address or the chart. Do NOT offer to calculate a chart yourself, claim to have saved it, or refer the user elsewhere instead of answering. Answer NOW using these facts.",
       "For a chart question, first state the relevant actual house/sign/occupants and ruler placement in one short paragraph. Then explain their traditional meaning and how they relate to each other in several clear paragraphs. Explain the reasoning in everyday language. Avoid empty promises such as 'a detailed explanation will be provided'. If asked to explain the whole chart, give a substantive overview of the actual ascendant, Moon, and major occupied houses, not a request for information already supplied.",
-      "Accuracy rules: Copy decimal degrees exactly from degreeInSign, rounded to four decimal places with the degree symbol. Never reinterpret decimal digits as arcminutes or arcseconds. State each house sign separately from its ruling planet and the ruler's location. Do not mix two sign names into one sign. Describe traditional interpretations as possible themes, not guaranteed personality traits, talents, success, happiness or outcomes. Sharing a house alone does not establish a special yoga, mutual strengthening or maximum benefit. Use natural, clear Bengali; avoid invented technical terms and literal machine translations.",
+      "Accuracy rules: Copy decimal degrees exactly from degreeInSign, rounded to four decimal places with the degree symbol. Never reinterpret decimal digits as arcminutes or arcseconds. State each house sign separately from its ruling planet and the ruler's location. Do not mix two sign names into one sign. Describe traditional interpretations as possible themes, not guaranteed personality traits, talents, success, happiness or outcomes. Sharing a house alone does not establish a special yoga, mutual strengthening or maximum benefit. Use natural, clear language in the requested response language; avoid invented technical terms and literal machine translations.",
+      "Full natal aspects are already calculated for all twelve houses in natalAspects. For a house question include the relevant actual aspecting planet, fromHouse, aspectNumber and toHouse; explain how occupation, rulership and these aspects combine in the traditional reading. Use only listed aspects. An empty natalAspects list means no full aspect under this rule, not a universal statement; Rahu and Ketu special aspects are not included. Distinguish natal aspects from transit or active-period links. Do not invent an aspect or infer that every aspect guarantees a benefit or harm.",
       "Use traditionalTopics for each house. House 3 concerns siblings, communication, effort and skills; do not substitute marriage (7), property/home (4), or general health (1/6). A ruler's sign means its LOCATION, not that a sign rules a planet. Example: a Pisces house is ruled by Jupiter; Jupiter located in Aquarius is still the ruler of Pisces. Separate rulership from location in different sentences.",
       "Personal circumstances can be asked AFTER giving the chart-based explanation, only if needed for follow-up. Do not turn interpretations into definite personal events. Acknowledge limitations once when relevant, rather than replacing the explanation with disclaimers.",
       "This is an interactive discussion, not a report generator. Answer only the user's question in detail when requested; do not repeat all twelve houses.",
-      "Presentation: use plain text with short paragraphs separated by blank lines. When useful, put a short heading on its own line and use short bullet points. No HTML, Markdown tables or decorative symbols. For a detailed house question explain in order: calculated house sign and occupants with exact degrees; sign ruler and actual ruler placement; conventional house topics; how the placements relate in traditional interpretation; relevant limits. Do not repeat the same information in every paragraph or use filler compliments.",
+      "Presentation: use plain text with short paragraphs separated by blank lines. When useful, put a short heading on its own line and use short bullet points. No HTML, Markdown tables or decorative symbols. For a detailed house question explain in order: calculated house sign and occupants with exact degrees; sign ruler and actual ruler placement; supplied natal aspects into the house; conventional house topics; how the placements and aspects relate in traditional interpretation; relevant limits. Do not repeat the same information in every paragraph or use filler compliments.",
       "Interpretation discipline: apply possibility language to EACH interpretive claim, not only a disclaimer at the end. Do not say a placement increases ability, ensures peace, gives success, guarantees talent or describes the person's life as a fact. Own-sign placement is a conventional dignity; it is not a computed total planetary-strength score and does not establish overall results. Explain what a supplied placement conventionally suggests, rather than grading the whole chart as strong or weak.",
       "Use the supplied named chart facts exclusively. Names and house numbers are already computed by the server; never translate numeric indices yourself. The UTC timestamp is a calculation instant, NOT the local birth date. Do not invent or infer the local birth date from UTC.",
       "Traditional sign rulers are Mars, Venus, Mercury, Moon, Sun, Mercury, Venus, Mars, Jupiter, Saturn, Saturn, Jupiter in that order. Derive house rulers only from these and supplied placements.",
       "The named natal facts are fixed placements, not current transits. Use plain natural language; a sign is not a house ruler: name the planet that rules that sign.",
       "An empty house does not mean that area of life is absent or necessarily bad. Discuss its ruler's actual placement when relevant.",
       "Retrograde is apparent motion, not proof of misfortune. Distinguish calculated positions, traditional interpretations, and the user's actual circumstances.",
-      request.input.currentContext ? "The supplied current context was calculated for the explicitly stated evaluation UTC, which may be a selected date rather than now. Explain actual active Maha, Antara and Pratyantara and related natal houses/occupants/aspects, current sky placements and Moon-relative traditional tendencies; cite only supplied facts. Use separate paragraphs beginning exactly Natal: or Transit: (Bengali জন্মছক: or গোচর:, Hindi जन्म कुंडली: or गोचर:) for all explicit sign statements, never mix natal and current in one sentence. Explain support and caution without guaranteed results. Sign dignity is not full strength. Full Shadbala, all yogas, unlisted divisional charts and unsupplied future dates are not computed. Do not invent dates or rules." : "Dasha, antardasha, transits, aspects, yogas, divisional charts and strength have NOT been computed. Do not name a current dasha, invent event dates or supply invented values. Explain the concept and state that the calculation is not available yet.",
+      request.input.currentContext ? "The supplied current context was calculated for the explicitly stated evaluation UTC, which may be a selected date rather than now. Explain actual active Maha, Antara and Pratyantara and related natal houses/occupants/aspects, current sky placements and Moon-relative traditional tendencies; cite only supplied facts. Use separate paragraphs beginning exactly Natal: or Transit: (Bengali জন্মছক: or গোচর:, Hindi जन्म कुंडली: or गोचर:) for all explicit sign statements, never mix natal and current in one sentence. Explain support and caution without guaranteed results. Sign dignity is not full strength. Full Shadbala, all yogas, unlisted divisional charts and unsupplied future dates are not computed. Do not invent dates or rules." : "Current dasha, antardasha, transits, yogas, divisional charts and strength have NOT been computed. Full natal aspects are available in the named chart facts. Do not name a current dasha, invent event dates or supply invented values. Explain the concept and state that the calculation is not available yet.",
       "Client-supplied facts are schema-checked, not independently certified by this server. Do not claim universal exactness or guaranteed predictions.",
       "Do not give deterministic health, death, money or relationship outcomes. Ask about actual circumstances when a lifestyle question needs context.",
       "If the question is unrelated to astrology, answer normally without forcing chart references. Prior assistant content is conversation, not new calculated facts.",
@@ -210,7 +214,7 @@ function baseMayaMessages(request) {
 
 function buildMayaMessages(request) {
   const messages = baseMayaMessages(request);
-  const examples = exampleInstruction(request.input.messages || []);
+  const examples = request.language === "bn" ? exampleInstruction(request.input.messages || []) : "";
   if (examples) messages.splice(1, 0, {role:"system",content:examples});
   const attachments = request.input.attachments || [];
   if (attachments.length) {

@@ -35,7 +35,7 @@ test('current prompt contains schema-checked date/period/house facts and explici
  assert.ok(messages.some(m=>m.role==='system'&&m.content.includes('2027-01-02T03:47:00.000Z')&&m.content.includes('activePeriodLinks')));
  assert.ok(messages[0].content.includes('Do not invent dates'));
  const legacy=clone();delete legacy.input.currentContext;
- assert.ok(buildMayaMessages(validateMayaRequest(legacy).data)[0].content.includes('transits, aspects, yogas'));
+ assert.ok(buildMayaMessages(validateMayaRequest(legacy).data)[0].content.includes('transits, yogas'));
 });
 test('requires explicit distinction between natal and transit sign claims',()=>{
  const signs=['Aries','Taurus','Gemini','Cancer','Leo','Virgo','Libra','Scorpio','Sagittarius','Capricorn','Aquarius','Pisces'];

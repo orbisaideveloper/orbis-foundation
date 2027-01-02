@@ -53,3 +53,18 @@ Targeted tests use fake authentication, authorization and provider responses.
 They do not verify live Supabase, Admin or Hugging Face credentials. Owner runs
 targeted tests locally without coverage; full Linux/quality checks remain owner
 workflow. No automatic commit, push or deployment is part of the apply script.
+
+## AA-D079: full natal aspect evidence
+For every validated natal chart the existing server-side `namedChartFacts` now
+derives the full whole-sign Parashari aspects of the seven classical planets,
+using the same offset helper as current-context consistency validation. Every
+house receives `natalAspects` with the aspecting planet, source house, aspect
+ordinal and target house. Mars 4/7/8, Jupiter 5/7/9, Saturn 3/7/10; the remaining
+classical planets use the seventh. Rahu and Ketu special aspects are not
+included under this convention. Nothing changes in the request schema, the
+birth-chart engine, provider routing or the single reply envelope.
+The model must explain only supplied natal aspect facts, distinguish natal
+and transit evidence, use the requested Bengali/Hindi/English language, and
+describe traditional interpretations as possibilities. No claim that arbitrary
+AI prose has complete semantic certification; actual placements and aspect
+relations are deterministic, while explanation is interpretive.

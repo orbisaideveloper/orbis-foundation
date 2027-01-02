@@ -60,9 +60,18 @@ function expectedPeriods(natal,at){
   }
   return null;
 }
+// Same whole-sign full Parashari aspect convention as Astro: nodes are excluded
+// because their special aspects differ across schools. The ordinal includes the
+// occupied house (offset 6 = 7th aspect), wrapping at house 12.
+function fullAspectTargets(planet) {
+  if (["Rahu","Ketu"].includes(planet.id)) return [];
+  return [6,...(extras[planet.id]||[])].map(offset=>({
+    fromHouse:planet.house,aspectNumber:offset+1,toHouse:(planet.house-1+offset)%12+1
+  }));
+}
 function relation(planet,house,asc){
   return {id:planet.id,occupies:planet.house===house,owns:signs[(asc+house-1)%12]===planet.id,
-    aspects:!["Rahu","Ketu"].includes(planet.id)&&[6,...(extras[planet.id]||[])].some(offset=>(planet.house-1+offset)%12+1===house)};
+    aspects:fullAspectTargets(planet).some(aspect=>aspect.toHouse===house)};
 }
 function dignity(planet){
   const ex=exalted[planet.id];
@@ -96,4 +105,4 @@ function currentContextConsistent(natal,current){
     return entry.house===house&&equal(periodLinks,entry.periodLinks)&&equal(transitLinks,entry.transitLinks);
   });
 }
-module.exports={currentContextSchema,currentContextConsistent};
+module.exports={currentContextSchema,currentContextConsistent,fullAspectTargets};
